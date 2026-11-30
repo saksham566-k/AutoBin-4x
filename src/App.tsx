@@ -41,7 +41,7 @@ const INITIAL_SNAPSHOT: HardwareSnapshot = {
   aiClassification: 'NONE',
   aiValidity: 'IDLE',
   metalAdc: null,
-  metalThreshold: 700,
+  metalThreshold: 60,
   metalContact: false,
   metalLatched: false,
   servo1Angle: 90,
@@ -292,52 +292,60 @@ export default function App() {
       const t1 = window.setTimeout(() => {
         if (category === 'WET') {
           handleIncomingLine('AI:DRY=0|WET=1|CLASS=WET|VALID=VALID', 'demo');
+        } else if (category === 'SANITARY') {
+          handleIncomingLine('AI:DRY=0|WET=0|CLASS=NONE|VALID=VALID', 'demo');
         } else {
           handleIncomingLine('AI:DRY=1|WET=0|CLASS=DRY|VALID=VALID', 'demo');
-          if (category === 'METAL' || category === 'DRY') {
-            handleIncomingLine(`SERVO:S1=${s1}|S2=90`, 'demo');
-            handleIncomingLine('STAGE:CHECKING_METAL', 'demo');
-          }
+          // Move main Servo 1 (D9) to 160° Dry Pass while Servo 2 (D8) stays Homed at 90°
+          handleIncomingLine('SERVO:S1=160|S2=90', 'demo');
         }
-      }, 320);
+      }, 300);
+
+      const t1b = window.setTimeout(() => {
+        if (category === 'METAL' || category === 'DRY') {
+          // Return main Servo 1 (D9) to Home (90°) BEFORE Servo 2 (D8) is allowed to move
+          handleIncomingLine('SERVO:S1=90|S2=90', 'demo');
+          handleIncomingLine('STAGE:CHECKING_METAL', 'demo');
+        }
+      }, 780);
 
       const t2 = window.setTimeout(() => {
         if (category === 'METAL') {
-          const highAdc = Math.min(1020, Math.max(thr + 120, 880 + Math.floor(Math.random() * 110)));
+          const highAdc = Math.min(1020, Math.max(thr + 120, 420 + Math.floor(Math.random() * 480)));
           handleIncomingLine(`METAL:ADC=${highAdc}|THR=${thr}|CONTACT=1|LATCHED=1`, 'demo');
           handleIncomingLine(
             `EVENT:METAL|DIST:${dist}|AI:DRY|VALID:VALID|METAL_ADC:${highAdc}|METAL:1|S1:${s1}|S2:${s2}`,
             'demo'
           );
         } else if (category === 'DRY') {
-          const lowAdc = 25 + Math.floor(Math.random() * 65);
+          const lowAdc = 10 + Math.floor(Math.random() * 25);
           handleIncomingLine(`METAL:ADC=${lowAdc}|THR=${thr}|CONTACT=0|LATCHED=0`, 'demo');
           handleIncomingLine(
             `EVENT:DRY|DIST:${dist}|AI:DRY|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1}|S2:${s2}`,
             'demo'
           );
         } else if (category === 'WET') {
-          const lowAdc = 20 + Math.floor(Math.random() * 45);
+          const lowAdc = 10 + Math.floor(Math.random() * 25);
           handleIncomingLine(
             `EVENT:WET|DIST:${dist}|AI:WET|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1}|S2:${s2}`,
             'demo'
           );
         } else {
-          const lowAdc = 20 + Math.floor(Math.random() * 45);
+          const lowAdc = 10 + Math.floor(Math.random() * 25);
           handleIncomingLine(
             `EVENT:SANITARY|DIST:${dist}|AI:NONE|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1}|S2:${s2}`,
             'demo'
           );
         }
-      }, 950);
+      }, 1300);
 
       const t3 = window.setTimeout(() => {
         handleIncomingLine('SERVO:HOME:S1=90|S2=90', 'demo');
         handleIncomingLine('STAGE:IDLE', 'demo');
         handleIncomingLine('Ready for next object...', 'demo');
-      }, 2150);
+      }, 2450);
 
-      demoTimersRef.current.push(t1, t2, t3);
+      demoTimersRef.current.push(t1, t1b, t2, t3);
     },
     [handleIncomingLine]
   );
@@ -548,27 +556,31 @@ export default function App() {
         );
       } else if (upper.startsWith('SET_METAL_THRESHOLD:')) {
         const val = Number.parseInt(upper.slice(20), 10);
-        if (!Number.isNaN(val) && val >= 50 && val <= 1000) {
+        if (!Number.isNaN(val) && val >= 10 && val <= 1000) {
           handleIncomingLine(`ACK:THRESHOLD=${val}`, 'demo');
         }
       } else if (upper === 'TEST_METAL') {
+        handleIncomingLine('SERVO:S1=160|S2=90', 'demo');
+        handleIncomingLine('SERVO:S1=90|S2=90', 'demo');
         handleIncomingLine(
-          'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:920|METAL:1|S1:120|S2:150|SOURCE:TEST',
+          'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|SOURCE:TEST',
           'demo'
         );
       } else if (upper === 'TEST_DRY') {
+        handleIncomingLine('SERVO:S1=160|S2=90', 'demo');
+        handleIncomingLine('SERVO:S1=90|S2=90', 'demo');
         handleIncomingLine(
-          'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:80|METAL:0|S1:120|S2:30|SOURCE:TEST',
+          'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:20|METAL:0|S1:90|S2:30|SOURCE:TEST',
           'demo'
         );
       } else if (upper === 'TEST_WET') {
         handleIncomingLine(
-          'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:35|METAL:0|S1:30|S2:90|SOURCE:TEST',
+          'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:20|S2:90|SOURCE:TEST',
           'demo'
         );
       } else if (upper === 'TEST_SANITARY') {
         handleIncomingLine(
-          'EVENT:SANITARY|DIST:6|AI:NONE|VALID:VALID|METAL_ADC:35|METAL:0|S1:60|S2:90|SOURCE:TEST',
+          'EVENT:SANITARY|DIST:6|AI:NONE|VALID:VALID|METAL_ADC:18|METAL:0|S1:55|S2:90|SOURCE:TEST',
           'demo'
         );
       } else if (upper === 'HOME') {
@@ -583,7 +595,7 @@ export default function App() {
   };
 
   const handleApplyMetalThreshold = (threshold: number) => {
-    const clamped = Math.max(50, Math.min(1000, Math.round(threshold)));
+    const clamped = Math.max(10, Math.min(1000, Math.round(threshold)));
     setSnapshot((prev) => ({
       ...prev,
       metalThreshold: clamped,

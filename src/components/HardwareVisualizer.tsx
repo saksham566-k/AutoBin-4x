@@ -35,8 +35,8 @@ const SingleServoDial: React.FC<SingleServoDialProps> = ({
   activeColor,
   pulseActive,
 }) => {
-  const cx = 135;
-  const cy = 128;
+  const cx = 145;
+  const cy = 132;
   const radius = 78;
 
   const angleToCoords = (servoDeg: number, r: number) => {
@@ -59,8 +59,8 @@ const SingleServoDial: React.FC<SingleServoDialProps> = ({
       </div>
 
       <svg
-        viewBox="0 0 270 160"
-        className="w-full max-w-[260px] h-auto"
+        viewBox="0 0 290 165"
+        className="w-full max-w-[280px] h-auto"
         role="img"
         aria-label={`${title} currently at ${angle} degrees`}
       >
@@ -106,7 +106,7 @@ const SingleServoDial: React.FC<SingleServoDialProps> = ({
 
         {/* Target Markers */}
         {targets.map((t) => {
-          const outer = angleToCoords(t.deg, radius + 16);
+          const outer = angleToCoords(t.deg, radius + 17);
           const dot = angleToCoords(t.deg, radius);
           const isCurrent = Math.abs(angle - t.deg) <= 5;
           return (
@@ -132,7 +132,7 @@ const SingleServoDial: React.FC<SingleServoDialProps> = ({
               />
               <text
                 x={outer.x}
-                y={outer.y - 1}
+                y={outer.y}
                 textAnchor="middle"
                 className={`text-[8.5px] font-mono ${
                   isCurrent ? 'fill-white font-semibold' : 'fill-slate-400'
@@ -190,7 +190,7 @@ const SingleServoDial: React.FC<SingleServoDialProps> = ({
 
         <text
           x={cx}
-          y="152"
+          y="156"
           textAnchor="middle"
           className="fill-slate-400 text-[9px] font-mono tracking-wider"
         >
@@ -218,12 +218,12 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
   }, [snapshot.metalThreshold]);
 
   const servo1Targets: ServoTarget[] = [
-    { deg: 30, label: 'Wet', color: CATEGORY_META.WET.strokeHex },
+    { deg: 20, label: 'Wet', color: CATEGORY_META.WET.strokeHex },
     ...(showSanitaryChamber
-      ? [{ deg: 60, label: 'Sanitary', color: CATEGORY_META.SANITARY.strokeHex }]
+      ? [{ deg: 55, label: 'Sanitary', color: CATEGORY_META.SANITARY.strokeHex }]
       : []),
     { deg: 90, label: 'Home', color: '#94A3B8' },
-    { deg: 120, label: 'Dry Pass', color: CATEGORY_META.DRY.strokeHex },
+    { deg: 160, label: 'Dry', color: CATEGORY_META.DRY.strokeHex },
   ];
 
   const servo2Targets: ServoTarget[] = [
@@ -233,11 +233,11 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
   ];
 
   const servo1Color =
-    snapshot.servo1Angle <= 45
+    snapshot.servo1Angle <= 40
       ? CATEGORY_META.WET.strokeHex
-      : snapshot.servo1Angle <= 75
+      : snapshot.servo1Angle <= 72
       ? CATEGORY_META.SANITARY.strokeHex
-      : snapshot.servo1Angle >= 105
+      : snapshot.servo1Angle >= 120
       ? CATEGORY_META.DRY.strokeHex
       : '#38BDF8';
 
@@ -292,7 +292,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
             Dual-Servo & Sensor Telemetry
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            HC-SR04 (D6/D7) · WitBlox AI Vision Inputs (D4 DRY / D5 WET) · Two-Plate Metal (A1) · Servos (D9/D10)
+            HC-SR04 (D6/D7) · WitBlox AI Vision Inputs (D4 DRY / D5 WET) · Two-Plate Metal (A1) · Servos (D9 Main / D8 Stage 2)
           </p>
         </div>
         <div className="flex items-center gap-5 shrink-0 font-mono tabular-nums">
@@ -325,7 +325,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
           />
           <SingleServoDial
             title="Servo 2 · Metal / Dry"
-            subtitle="STAGE 2 CHUTE · PIN D10"
+            subtitle="STAGE 2 CHUTE · PIN D8"
             angle={snapshot.servo2Angle}
             targets={servo2Targets}
             activeColor={servo2Color}
@@ -589,9 +589,9 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
             <input
               id="metalThresholdInput"
               type="number"
-              min={50}
+              min={10}
               max={1000}
-              step={10}
+              step={5}
               value={draftThreshold}
               onChange={(e) => {
                 const v = Number.parseInt(e.target.value, 10);
@@ -602,7 +602,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
             <button
               type="button"
               onClick={() =>
-                onApplyMetalThreshold(Math.max(50, Math.min(1000, draftThreshold || 700)))
+                onApplyMetalThreshold(Math.max(10, Math.min(1000, draftThreshold || 60)))
               }
               className="px-3 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 rounded-md hover:bg-amber-300 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
             >

@@ -66,7 +66,7 @@ export const ArduinoSketchView: React.FC = () => {
     {
       component: 'Two-Plate Metal Contact Input',
       pin: 'A1',
-      notes: '5V -> 1 kΩ -> Plate A | Plate B -> A1 | 10 kΩ pull-down to GND (threshold 700)',
+      notes: '5V -> 1 kΩ -> Plate A | Plate B -> A1 | 10 kΩ pull-down to GND (default threshold 60)',
     },
     {
       component: 'HC-SR04 Ultrasonic (Trig)',
@@ -79,18 +79,18 @@ export const ArduinoSketchView: React.FC = () => {
       notes: '3-ping median filter, 4–12 cm trigger, 3 confirmations',
     },
     {
-      component: 'Servo 1: Wet / Dry Diverter',
+      component: 'Servo 1: Main Wet / Dry Diverter',
       pin: 'D9',
-      notes: '30° Wet · 60° Sanitary (opt.) · 90° Home · 120° Dry Pass',
+      notes: '20° Wet · 55° Sanitary (opt.) · 90° Home · 160° Dry Pass',
     },
     {
       component: 'Servo 2: Metal / Dry Diverter',
-      pin: 'D10',
-      notes: '30° Dry (Non-Metal) · 90° Home · 150° Metal',
+      pin: 'D8',
+      notes: '30° Dry (Non-Metal) · 90° Home · 150° Metal (moves only when D9 is Homed)',
     },
     {
       component: 'Optional 4-Way Sanitary Input',
-      pin: 'D8',
+      pin: 'D11',
       notes: 'Disabled by default (ENABLE_4WAY_SANITARY = false)',
     },
   ];
@@ -199,8 +199,8 @@ export const ArduinoSketchView: React.FC = () => {
             </p>
             <div className="mt-4 p-3 bg-[#050811] border border-slate-800 rounded-md text-xs font-mono text-slate-400 space-y-1">
               <div>AI:DRY=1|WET=0|CLASS=DRY|VALID=VALID</div>
-              <div>METAL:ADC=920|THR=700|CONTACT=1|LATCHED=1</div>
-              <div>EVENT:METAL|DIST:7|AI:DRY|METAL_ADC:920|S1:120|S2:150</div>
+              <div>METAL:ADC=850|THR=60|CONTACT=1|LATCHED=1</div>
+              <div>EVENT:METAL|DIST:7|AI:DRY|METAL_ADC:850|S1:90|S2:150</div>
               <div>EVENT:ERROR|REASON:AI_UNKNOWN|S1:90|S2:90</div>
             </div>
           </div>

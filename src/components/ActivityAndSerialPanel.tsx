@@ -274,7 +274,7 @@ export const ActivityAndSerialPanel: React.FC<ActivityAndSerialPanelProps> = ({
             disabled={!canSendCommands}
             placeholder={
               canSendCommands
-                ? 'Send command (e.g. PING, READ_SENSORS, SET_METAL_THRESHOLD:650)...'
+                ? 'Send command (e.g. PING, READ_SENSORS, SET_METAL_THRESHOLD:60)...'
                 : 'Connect Arduino or enable Demo Mode to send commands'
             }
             className="flex-1 min-w-0 px-3 py-1.5 text-xs font-mono bg-[#050811] border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30 disabled:opacity-50"

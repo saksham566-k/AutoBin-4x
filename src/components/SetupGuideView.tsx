@@ -33,27 +33,27 @@ export const SetupGuideView: React.FC = () => {
       note: 'Detects incoming waste within 4–12 cm (3-ping median + 3-confirmation filter).',
     },
     {
-      module: 'Servo 1 · Wet / Dry Diverter',
+      module: 'Servo 1 · Main Wet / Dry Diverter',
       pins: [
         { from: 'Signal (Orange/Yellow)', to: 'Digital Pin D9 (PWM)', color: 'text-sky-400' },
         { from: 'VCC (Red)', to: 'External 5V–6V (2A–3A) Supply', color: 'text-rose-400' },
         { from: 'GND (Brown/Black)', to: 'External Supply GND + Arduino GND', color: 'text-slate-400' },
       ],
-      note: '30° = Wet Chamber · 90° = Home · 120° = Pass Dry/Metal to Stage 2.',
+      note: '20° = Wet Chamber · 90° = Home · 160° = Pass Dry/Metal to Stage 2, then returns to 90° Home before Servo 2 moves.',
     },
     {
       module: 'Servo 2 · Metal / Dry Diverter',
       pins: [
-        { from: 'Signal (Orange/Yellow)', to: 'Digital Pin D10 (PWM)', color: 'text-amber-400' },
+        { from: 'Signal (Orange/Yellow)', to: 'Digital Pin D8', color: 'text-amber-400' },
         { from: 'VCC (Red)', to: 'External 5V–6V (2A–3A) Supply', color: 'text-rose-400' },
         { from: 'GND (Brown/Black)', to: 'External Supply GND + Arduino GND', color: 'text-slate-400' },
       ],
-      note: '30° = Dry Chamber · 90° = Home · 150° = Metal Chamber.',
+      note: '30° = Dry Chamber · 90° = Home · 150° = Metal Chamber. Interlocked so D8 moves only when Servo 1 (D9) is at 90° Home.',
     },
     {
       module: 'Optional 4-Way Sanitary Input',
       pins: [
-        { from: 'Signal Switch (Optional)', to: 'Digital Pin D8 (INPUT_PULLUP)', color: 'text-violet-400' },
+        { from: 'Signal Switch (Optional)', to: 'Digital Pin D11 (INPUT_PULLUP)', color: 'text-violet-400' },
         { from: 'Default State', to: 'ENABLE_4WAY_SANITARY = false', color: 'text-slate-400' },
       ],
       note: 'Kept disabled by default so 3-way WET / DRY / METAL sorting works without interference.',
@@ -101,7 +101,7 @@ export const SetupGuideView: React.FC = () => {
     },
     {
       issue: 'Brief metallic touch fails to trigger Metal Chamber',
-      cause: 'Contact bridge ADC reading stayed below METAL_ADC_THRESHOLD (default 700), or oxidized plate surface increased contact resistance.',
+      cause: 'Contact bridge ADC reading stayed below METAL_ADC_THRESHOLD (default 60), or oxidized plate surface increased contact resistance.',
       fix: 'Clean the plate contact surfaces, check Live A1 ADC during a bridge using Read A1 / Capture Bridged, and apply a lower calibrated threshold (midpoint between Open and Bridged).',
     },
     {
@@ -160,7 +160,7 @@ export const SetupGuideView: React.FC = () => {
           <code className="font-mono text-xs text-sky-300">D5</code> (WET), protected metal plates feed{' '}
           <code className="font-mono text-xs text-amber-300">A1</code>, HC-SR04 triggers on{' '}
           <code className="font-mono text-xs text-sky-300">D6/D7</code>, and dual servos run on{' '}
-          <code className="font-mono text-xs text-sky-300">D9/D10</code> via external power.
+          <code className="font-mono text-xs text-sky-300">D9/D8</code> via external power.
         </p>
 
         {/* Schematic SVG */}
@@ -169,7 +169,7 @@ export const SetupGuideView: React.FC = () => {
             viewBox="0 0 860 365"
             className="w-full min-w-[720px] h-auto"
             role="img"
-            aria-label="Arduino Uno wiring diagram for WitBlox AI Vision D4/D5, Two-Plate Metal A1 with 1k and 10k resistors, HC-SR04 D6/D7, and Dual Servos D9/D10"
+            aria-label="Arduino Uno wiring diagram for WitBlox AI Vision D4/D5, Two-Plate Metal A1 with 1k and 10k resistors, HC-SR04 D6/D7, and Dual Servos D9/D8"
           >
             {/* Arduino Uno Center Block */}
             <rect
@@ -212,7 +212,7 @@ export const SetupGuideView: React.FC = () => {
               { y: 132, label: 'A1 (METAL + 10kΩ)' },
               { y: 160, label: 'GND (PULL-DOWN)' },
               { y: 215, label: 'D9 (SERVO 1)' },
-              { y: 245, label: 'D10 (SERVO 2)' },
+              { y: 245, label: 'D8 (SERVO 2)' },
               { y: 285, label: 'GND (COMMON)' },
             ].map((p) => (
               <g key={p.label}>
@@ -285,7 +285,7 @@ export const SetupGuideView: React.FC = () => {
               Metal bridges Plate A + B
             </text>
             <text x="649" y="160" className="fill-slate-400 text-[9px] font-mono">
-              Default threshold: 700 / 1023
+              Default threshold: 60 / 1023
             </text>
             <path d="M 539 105 L 635 105" stroke="#F87171" strokeWidth="1.75" fill="none" />
             <path d="M 539 132 L 635 132" stroke="#FBBF24" strokeWidth="1.75" fill="none" />
@@ -300,7 +300,7 @@ export const SetupGuideView: React.FC = () => {
               S1 Wet/Dry PWM → D9
             </text>
             <text x="649" y="250" className="fill-amber-300 text-[10px] font-mono">
-              S2 Metal/Dry PWM → D10
+              S2 Metal/Dry PWM → D8
             </text>
             <text x="649" y="270" className="fill-rose-400 text-[10px] font-mono">
               VCC (Both) → Ext 5V–6V (2–3A)
@@ -309,10 +309,10 @@ export const SetupGuideView: React.FC = () => {
               GND → Ext GND + Uno GND
             </text>
             <text x="649" y="310" className="fill-slate-400 text-[9px] font-mono">
-              S1: 30° Wet · 120° Dry Pass
+              S1: 20° Wet · 160° Dry Pass
             </text>
             <text x="649" y="324" className="fill-slate-400 text-[9px] font-mono">
-              S2: 30° Dry · 150° Metal
+              S2: 30° Dry · 150° Metal (S1=90°)
             </text>
             <path d="M 539 215 L 635 215" stroke="#38BDF8" strokeWidth="1.75" fill="none" />
             <path d="M 539 245 L 635 245" stroke="#FBBF24" strokeWidth="1.75" fill="none" />
@@ -379,15 +379,16 @@ export const SetupGuideView: React.FC = () => {
             </li>
             <li>
               <strong>Stage 2 — WitBlox AI Vision (D4/D5):</strong> Waits 250 ms settle, requires 4
-              consistent AI samples within 2.5 s. If <strong>WET</strong>, Servo 1 moves to 30°
-              (Servo 2 stays 90°) and skips metal detection. If <strong>UNKNOWN</strong> or{' '}
+              consistent AI samples within 2.5 s. If <strong>WET</strong>, Servo 1 moves to 20°
+              (Servo 2 stays at 90°) and skips metal detection. If <strong>UNKNOWN</strong> or{' '}
               <strong>CONFLICT</strong>, servos remain safe at 90° and log an AI Signal Error.
             </li>
             <li>
-              <strong>Stage 3 — Two-Plate Metal Check (A1, only when DRY):</strong> Servo 1 moves to
-              120° to pass the item onto the metal plates. A1 is polled continuously with 5-sample
-              median filtering; bridging the plates once latches METAL (Servo 2 → 150°), otherwise it
-              routes to DRY (Servo 2 → 30°) before returning both servos home to 90°.
+              <strong>Stage 3 — Pass, Re-Home & Two-Plate Metal Check (A1, only when DRY):</strong>{' '}
+              Servo 1 swings to 160° to drop the item onto Stage 2 while Servo 2 (D8) stays Homed at
+              90°, then Servo 1 returns to 90° Home before Servo 2 is allowed to move. A1 is polled
+              with 5-sample median filtering (threshold 60); bridging the plates once latches METAL
+              (Servo 2 → 150°), otherwise it routes to DRY (Servo 2 → 30°) before homing to 90°.
             </li>
           </ol>
         </div>

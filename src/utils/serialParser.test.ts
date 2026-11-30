@@ -22,37 +22,37 @@ function runTests() {
 
   // 2. Verify WET event parsing
   const wetEv = parseSerialLine(
-    'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:32|METAL:0|S1:30|S2:90'
+    'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:20|S2:90'
   );
   assert.equal(wetEv.eventCategory, 'WET');
   assert.equal(wetEv.distanceCm, 6);
   assert.equal(wetEv.aiClassification, 'WET');
   assert.equal(wetEv.aiValidity, 'VALID');
-  assert.equal(wetEv.metalAdc, 32);
+  assert.equal(wetEv.metalAdc, 18);
   assert.equal(wetEv.metalLatched, false);
-  assert.equal(wetEv.servo1Angle, 30);
+  assert.equal(wetEv.servo1Angle, 20);
   assert.equal(wetEv.servo2Angle, 90);
   assert.equal(wetEv.isTestSource, undefined);
 
-  // 3. Verify DRY event parsing
+  // 3. Verify DRY event parsing (Servo 1 Homed to 90° before Servo 2 on D8 moves to 30°)
   const dryEv = parseSerialLine(
-    'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:48|METAL:0|S1:120|S2:30'
+    'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:22|METAL:0|S1:90|S2:30'
   );
   assert.equal(dryEv.eventCategory, 'DRY');
   assert.equal(dryEv.aiClassification, 'DRY');
-  assert.equal(dryEv.servo1Angle, 120);
+  assert.equal(dryEv.servo1Angle, 90);
   assert.equal(dryEv.servo2Angle, 30);
   assert.equal(dryEv.metalLatched, false);
 
-  // 4. Verify METAL event parsing
+  // 4. Verify METAL event parsing (Servo 1 Homed to 90° before Servo 2 on D8 moves to 150°)
   const metalEv = parseSerialLine(
-    'EVENT:METAL|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:920|METAL:1|S1:120|S2:150'
+    'EVENT:METAL|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150'
   );
   assert.equal(metalEv.eventCategory, 'METAL');
   assert.equal(metalEv.aiClassification, 'DRY');
-  assert.equal(metalEv.metalAdc, 920);
+  assert.equal(metalEv.metalAdc, 850);
   assert.equal(metalEv.metalLatched, true);
-  assert.equal(metalEv.servo1Angle, 120);
+  assert.equal(metalEv.servo1Angle, 90);
   assert.equal(metalEv.servo2Angle, 150);
 
   // 5. Verify UNKNOWN and CONFLICT AI error events (must NOT classify as DRY)
@@ -89,9 +89,9 @@ function runTests() {
   assert.equal(aiConflict.aiValidity, 'CONFLICT');
 
   // 7. Verify Metal ADC telemetry & latch reset on STAGE:IDLE / HOME
-  const metalTelemetry = parseSerialLine('METAL:ADC=845|THR=700|CONTACT=1|LATCHED=1');
+  const metalTelemetry = parseSerialLine('METAL:ADC=845|THR=60|CONTACT=1|LATCHED=1');
   assert.equal(metalTelemetry.metalAdc, 845);
-  assert.equal(metalTelemetry.metalThreshold, 700);
+  assert.equal(metalTelemetry.metalThreshold, 60);
   assert.equal(metalTelemetry.metalContact, true);
   assert.equal(metalTelemetry.metalLatched, true);
 
@@ -101,18 +101,18 @@ function runTests() {
   assert.equal(stageIdle.metalContact, false);
 
   // 8. Verify Calibration heartbeat & Threshold ACK
-  const calLine = parseSerialLine('CAL:ADC=39|THR=650|CONTACT=0|LATCHED=0|AI_DRY=0|AI_WET=0');
-  assert.equal(calLine.metalAdc, 39);
-  assert.equal(calLine.metalThreshold, 650);
+  const calLine = parseSerialLine('CAL:ADC=18|THR=60|CONTACT=0|LATCHED=0|AI_DRY=0|AI_WET=0');
+  assert.equal(calLine.metalAdc, 18);
+  assert.equal(calLine.metalThreshold, 60);
   assert.equal(calLine.aiDryActive, false);
   assert.equal(calLine.aiWetActive, false);
 
-  const thrAck = parseSerialLine('ACK:THRESHOLD=620');
-  assert.equal(thrAck.metalThreshold, 620);
+  const thrAck = parseSerialLine('ACK:THRESHOLD=85');
+  assert.equal(thrAck.metalThreshold, 85);
 
   // 9. Verify TEST command SOURCE:TEST separation
   const testLine = parseSerialLine(
-    'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:920|METAL:1|S1:120|S2:150|SOURCE:TEST'
+    'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|SOURCE:TEST'
   );
   assert.equal(testLine.eventCategory, 'METAL');
   assert.equal(testLine.isTestSource, true);

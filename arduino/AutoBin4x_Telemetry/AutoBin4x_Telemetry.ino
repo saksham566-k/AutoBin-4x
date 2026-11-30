@@ -15,10 +15,12 @@
  *      neither-active timeout (UNKNOWN) safely without defaulting to DRY.
  * 3. Two-Plate Conductive Metal Sensor (Analog A1):
  *    - Protected circuit: 5V -> 1 kOhm resistor -> Plate A | Plate B -> A1 | 10 kOhm A1 -> GND.
+ *    - Default threshold: METAL_ADC_THRESHOLD = 60 (calibrated via dashboard or sketch).
  *    - Uses 5-sample median filtering + debounce + cycle latch (detect once -> METAL).
- * 4. Dual-Servo Sorting Mechanism:
- *    - Servo 1 (Pin D9):  30 deg = Wet | 60 deg = Sanitary (opt.) | 90 deg = Home | 120 deg = Dry Pass
- *    - Servo 2 (Pin D10): 30 deg = Dry | 90 deg = Home | 150 deg = Metal
+ * 4. Dual-Servo Interlocked Sorting Mechanism:
+ *    - Servo 1 (Pin D9, Main Wet/Dry): 20 deg = Wet | 90 deg = Home | 160 deg = Dry Pass
+ *    - Servo 2 (Pin D8, Metal/Dry):    30 deg = Dry | 90 deg = Home | 150 deg = Metal
+ *    - Safety interlock: Servo 2 (D8) ONLY moves when Servo 1 (D9) is back at Home (90 deg).
  *    - Power both servos from an external 5V-6V (2A-3A) supply with common GND.
  */
 
@@ -31,9 +33,9 @@ const int AI_DRY_PIN        = 4;   // WitBlox AI Vision Output 1 (DRY) — verif
 const int AI_WET_PIN        = 5;   // WitBlox AI Vision Output 2 (WET) — verify electrical compatibility
 const int TRIG_PIN          = 6;   // HC-SR04 Trig
 const int ECHO_PIN          = 7;   // HC-SR04 Echo
-const int SANITARY_PIN      = 8;   // Optional 4th chamber input (disabled by default)
-const int SERVO_WET_DRY_PIN = 9;   // Servo 1: Wet / Dry Pass diverter
-const int SERVO_METAL_PIN   = 10;  // Servo 2: Metal / Dry diverter
+const int SERVO_METAL_PIN   = 8;   // Servo 2: Metal / Dry diverter (connected to D8)
+const int SERVO_WET_DRY_PIN = 9;   // Servo 1: Main Wet / Dry Pass diverter (connected to D9)
+const int SANITARY_PIN      = 11;  // Optional 4th chamber input (disabled by default)
 const int METAL_ANALOG_PIN  = A1;  // Two-plate metal contact sensing input
 
 // Optional 4th chamber switch (kept off by default so it never interferes with 3-way flow)
@@ -48,40 +50,43 @@ const int AI_DRY_ACTIVE_STATE = HIGH;
 const int AI_WET_ACTIVE_STATE = HIGH;
 
 // Two-plate metal sensing defaults (calibrate with your physical plates & resistors)
-const int METAL_ADC_THRESHOLD = 700;  // Default trigger threshold (0..1023)
+const int METAL_ADC_THRESHOLD = 60;   // Default trigger threshold (0..1023)
 const int METAL_SAMPLE_COUNT  = 5;    // Median filter sample count per reading
 
 // ============================================================================
 // 3. TIMING & FILTERING CONSTANTS
 // ============================================================================
-const int MIN_DISTANCE_CM                    = 4;     // Ignore 0-3 cm near-field ringing
-const int TARGET_DISTANCE_CM                 = 12;    // Detection range: 4..12 cm
-const int REQUIRED_CONFIRMATIONS             = 3;     // Ultrasonic cycles in a row to start
-const int CLEAR_CONFIRMATIONS_REQUIRED       = 3;     // Cycles clear before re-arming
+const int MIN_DISTANCE_CM                        = 4;     // Ignore 0-3 cm near-field ringing
+const int TARGET_DISTANCE_CM                     = 12;    // Detection range: 4..12 cm
+const int REQUIRED_CONFIRMATIONS                 = 3;     // Ultrasonic cycles in a row to start
+const int CLEAR_CONFIRMATIONS_REQUIRED           = 3;     // Cycles clear before re-arming
 
-const unsigned long AI_SETTLE_MS             = 250;   // Stabilization wait before sampling AI
-const unsigned long AI_SAMPLE_INTERVAL_MS    = 35;    // Interval between AI pin samples
-const int AI_REQUIRED_STABLE_SAMPLES         = 4;     // Consecutive matching AI samples required
-const unsigned long AI_CLASSIFICATION_TIMEOUT_MS = 2500; // Timeout -> UNKNOWN / CONFLICT
+const unsigned long AI_SETTLE_MS                 = 250;   // Stabilization wait before sampling AI
+const unsigned long AI_SAMPLE_INTERVAL_MS        = 35;    // Interval between AI pin samples
+const int AI_REQUIRED_STABLE_SAMPLES             = 4;     // Consecutive matching AI samples required
+const unsigned long AI_CLASSIFICATION_TIMEOUT_MS = 2500;  // Timeout -> UNKNOWN / CONFLICT
 
-const unsigned long METAL_WAIT_MS            = 2000;  // Window to monitor plates at Stage 2
-const unsigned long METAL_DEBOUNCE_MS        = 15;    // Debounce hold to confirm real bridge
-const unsigned long METAL_POST_LATCH_HOLD_MS = 250;   // Brief settle after metal latch
-const unsigned long MOVE_HOLD_MS             = 1500;  // Hold servos in target chute position
-const unsigned long COOLDOWN_MS              = 1000;  // Post-home cooldown
-const unsigned long TELEMETRY_HEARTBEAT_MS   = 400;   // Live calibration/sensor stream interval
+const unsigned long S1_PASS_HOLD_MS              = 900;   // Hold Servo 1 at Dry Pass before homing
+const unsigned long S1_HOME_SETTLE_MS            = 350;   // Wait for Servo 1 to reach 90 deg Home
+
+const unsigned long METAL_WAIT_MS                = 2000;  // Window to monitor plates at Stage 2
+const unsigned long METAL_DEBOUNCE_MS            = 15;    // Debounce hold to confirm real bridge
+const unsigned long METAL_POST_LATCH_HOLD_MS     = 250;   // Brief settle after metal latch
+const unsigned long MOVE_HOLD_MS                 = 1500;  // Hold active servo in target chute position
+const unsigned long COOLDOWN_MS                  = 1000;  // Post-home cooldown
+const unsigned long TELEMETRY_HEARTBEAT_MS       = 400;   // Live calibration/sensor stream interval
 
 // ============================================================================
 // 4. SERVO CALIBRATION ANGLES
 // ============================================================================
 const int S1_HOME     = 90;
-const int S1_WET      = 30;
-const int S1_SANITARY = 60;
-const int S1_DRY_PASS = 120;
+const int S1_WET      = 20;   // Increased symmetric Wet throw (70 deg from Home)
+const int S1_SANITARY = 55;   // Optional 4-way Sanitary throw
+const int S1_DRY_PASS = 160;  // Increased symmetric Dry Pass throw (70 deg from Home)
 
 const int S2_HOME     = 90;
-const int S2_DRY      = 30;
-const int S2_METAL    = 150;
+const int S2_DRY      = 30;   // Servo 2 (D8) left/dry side (60 deg from Home)
+const int S2_METAL    = 150;  // Servo 2 (D8) right/metal side (60 deg from Home)
 
 // ============================================================================
 // 5. STATE MACHINE & RUNTIME VARIABLES
@@ -90,6 +95,8 @@ enum SystemState {
   STATE_IDLE,
   STATE_SETTLE_AI,
   STATE_CHECK_AI,
+  STATE_PASS_TO_STAGE2,
+  STATE_HOME_MAIN_BEFORE_S2,
   STATE_CHECK_METAL,
   STATE_HOLD_SORT,
   STATE_COOLDOWN,
@@ -114,6 +121,8 @@ unsigned long lastHeartbeatMs = 0;
 unsigned long lastDemoTickMs = 0;
 
 int activeMetalThreshold = METAL_ADC_THRESHOLD;
+int currentS1Angle = S1_HOME;
+int currentS2Angle = S2_HOME;
 int confirmCount = 0;
 int clearCount = 0;
 int activeDistanceCm = -1;
@@ -145,7 +154,7 @@ int readSinglePingCm() {
   delayMicroseconds(10);
   digitalWrite(TRIG_PIN, LOW);
 
-  long duration = pulseIn(ECHO_PIN, HIGH, 25000); // 25 ms timeout
+  long duration = pulseIn(ECHO_PIN, HIGH, 25000);
   if (duration == 0) {
     return -1;
   }
@@ -187,7 +196,6 @@ int readFilteredDistanceCm() {
   return readings[1];
 }
 
-// Reads METAL_SAMPLE_COUNT ADC samples and returns the median value (0..1023)
 int readFilteredMetalAdc() {
   int samples[METAL_SAMPLE_COUNT];
   for (int i = 0; i < METAL_SAMPLE_COUNT; i++) {
@@ -240,11 +248,19 @@ const char* aiClassValidity(AiClass cls) {
 }
 
 // ============================================================================
-// 7. TELEMETRY & SERVO HELPERS
+// 7. SERVO INTERLOCK & TELEMETRY HELPERS
 // ============================================================================
+void writeServosSafe(int s1Target, int s2Target) {
+  // Interlock: Servo 2 (D8) can only move away from Home when Servo 1 (D9) is Homed
+  int safeS2 = (s1Target == S1_HOME) ? s2Target : S2_HOME;
+  currentS1Angle = s1Target;
+  currentS2Angle = safeS2;
+  wetDryServo.write(currentS1Angle);
+  metalServo.write(currentS2Angle);
+}
+
 void returnServosHome() {
-  wetDryServo.write(S1_HOME);
-  metalServo.write(S2_HOME);
+  writeServosSafe(S1_HOME, S2_HOME);
   Serial.print(F("SERVO:HOME:S1="));
   Serial.print(S1_HOME);
   Serial.print(F("|S2="));
@@ -271,6 +287,33 @@ void emitMetalTelemetry(int adcVal, bool contactNow, bool latchedNow) {
   Serial.print(contactNow ? 1 : 0);
   Serial.print(F("|LATCHED="));
   Serial.println(latchedNow ? 1 : 0);
+}
+
+void sampleAndLatchMetal(unsigned long now, bool emitPeriodic) {
+  int adcVal = readFilteredMetalAdc();
+  if (adcVal > peakMetalAdc) {
+    peakMetalAdc = adcVal;
+  }
+
+  bool contactNow = (adcVal >= activeMetalThreshold);
+
+  if (contactNow) {
+    if (!metalDebouncing) {
+      metalDebouncing = true;
+      metalDebounceStartMs = now;
+    } else if (!metalLatched && (now - metalDebounceStartMs >= METAL_DEBOUNCE_MS)) {
+      metalLatched = true;
+      emitMetalTelemetry(adcVal, true, true);
+    }
+  } else {
+    metalDebouncing = false;
+  }
+
+  if (emitPeriodic && ((now - lastSampleMs >= 120) || ((contactNow ? 1 : 0) != lastReportedMetalContact))) {
+    lastSampleMs = now;
+    lastReportedMetalContact = contactNow ? 1 : 0;
+    emitMetalTelemetry(adcVal, contactNow, metalLatched);
+  }
 }
 
 void emitIdleCalibrationHeartbeat() {
@@ -350,9 +393,8 @@ void enterState(SystemState next) {
 }
 
 void actuateAndHold(const char* eventKey, int s1Target, int s2Target, int distCm, const char* aiLabel, const char* validLabel, int metalAdc, bool isMetal, bool isTest) {
-  emitSortEvent(eventKey, s1Target, s2Target, distCm, aiLabel, validLabel, metalAdc, isMetal, isTest, nullptr);
-  wetDryServo.write(s1Target);
-  metalServo.write(s2Target);
+  writeServosSafe(s1Target, s2Target);
+  emitSortEvent(eventKey, currentS1Angle, currentS2Angle, distCm, aiLabel, validLabel, metalAdc, isMetal, isTest, nullptr);
   enterState(STATE_HOLD_SORT);
 }
 
@@ -384,33 +426,45 @@ void checkSerialCommands() {
     emitMetalTelemetry(adcVal, adcVal >= activeMetalThreshold, metalLatched);
   } else if (upper.startsWith("SET_METAL_THRESHOLD:")) {
     int parsed = cmd.substring(20).toInt();
-    if (parsed >= 50 && parsed <= 1000) {
+    if (parsed >= 10 && parsed <= 1000) {
       activeMetalThreshold = parsed;
       Serial.print(F("ACK:THRESHOLD="));
       Serial.println(activeMetalThreshold);
       int adcVal = readFilteredMetalAdc();
       emitMetalTelemetry(adcVal, adcVal >= activeMetalThreshold, metalLatched);
     } else {
-      Serial.println(F("ERR:INVALID_THRESHOLD_RANGE_50_1000"));
+      Serial.println(F("ERR:INVALID_THRESHOLD_RANGE_10_1000"));
     }
   } else if (upper == "TEST_WET") {
     actuateAndHold("WET", S1_WET, S2_HOME, 6, "WET", "VALID", readFilteredMetalAdc(), false, true);
   } else if (upper == "TEST_DRY") {
-    wetDryServo.write(S1_DRY_PASS);
+    writeServosSafe(S1_DRY_PASS, S2_HOME);
     Serial.print(F("SERVO:S1="));
     Serial.print(S1_DRY_PASS);
     Serial.print(F("|S2="));
     Serial.println(S2_HOME);
-    delay(350);
-    actuateAndHold("DRY", S1_DRY_PASS, S2_DRY, 7, "DRY", "VALID", 80, false, true);
+    delay(S1_PASS_HOLD_MS);
+    writeServosSafe(S1_HOME, S2_HOME);
+    Serial.print(F("SERVO:S1="));
+    Serial.print(S1_HOME);
+    Serial.print(F("|S2="));
+    Serial.println(S2_HOME);
+    delay(S1_HOME_SETTLE_MS);
+    actuateAndHold("DRY", S1_HOME, S2_DRY, 7, "DRY", "VALID", 20, false, true);
   } else if (upper == "TEST_METAL") {
-    wetDryServo.write(S1_DRY_PASS);
+    writeServosSafe(S1_DRY_PASS, S2_HOME);
     Serial.print(F("SERVO:S1="));
     Serial.print(S1_DRY_PASS);
     Serial.print(F("|S2="));
     Serial.println(S2_HOME);
-    delay(350);
-    actuateAndHold("METAL", S1_DRY_PASS, S2_METAL, 6, "DRY", "VALID", 920, true, true);
+    delay(S1_PASS_HOLD_MS);
+    writeServosSafe(S1_HOME, S2_HOME);
+    Serial.print(F("SERVO:S1="));
+    Serial.print(S1_HOME);
+    Serial.print(F("|S2="));
+    Serial.println(S2_HOME);
+    delay(S1_HOME_SETTLE_MS);
+    actuateAndHold("METAL", S1_HOME, S2_METAL, 6, "DRY", "VALID", 850, true, true);
   } else if (upper == "TEST_SANITARY") {
     actuateAndHold("SANITARY", S1_SANITARY, S2_HOME, 6, "SANITARY", "VALID", readFilteredMetalAdc(), false, true);
   } else if (upper == "DEMO_ON") {
@@ -436,11 +490,11 @@ void runSerialDemoTick() {
   lastDemoTickMs = millis();
 
   if (demoStep == 0) {
-    actuateAndHold("METAL", S1_DRY_PASS, S2_METAL, 6, "DRY", "VALID", 910, true, false);
+    actuateAndHold("METAL", S1_HOME, S2_METAL, 6, "DRY", "VALID", 840, true, false);
   } else if (demoStep == 1) {
-    actuateAndHold("DRY", S1_DRY_PASS, S2_DRY, 7, "DRY", "VALID", 45, false, false);
+    actuateAndHold("DRY", S1_HOME, S2_DRY, 7, "DRY", "VALID", 18, false, false);
   } else {
-    actuateAndHold("WET", S1_WET, S2_HOME, 5, "WET", "VALID", 32, false, false);
+    actuateAndHold("WET", S1_WET, S2_HOME, 5, "WET", "VALID", 15, false, false);
   }
   demoStep = (demoStep + 1) % 3;
 }
@@ -470,6 +524,10 @@ void setup() {
   Serial.print(AI_DRY_PIN);
   Serial.print(F("|AI_WET_PIN=D"));
   Serial.print(AI_WET_PIN);
+  Serial.print(F("|S1_PIN=D"));
+  Serial.print(SERVO_WET_DRY_PIN);
+  Serial.print(F("|S2_PIN=D"));
+  Serial.print(SERVO_METAL_PIN);
   Serial.print(F("|METAL_PIN=A1|THR="));
   Serial.println(activeMetalThreshold);
   emitIdleCalibrationHeartbeat();
@@ -550,21 +608,19 @@ void loop() {
           emitAiTelemetry(dryActive, wetActive, candidate);
 
           if (candidate == AI_CLASS_WET) {
-            // WET path: route directly to Wet chamber (do NOT enter metal detection)
+            // WET path: main Servo 1 (D9) routes directly to Wet; Servo 2 (D8) stays at Home
             actuateAndHold("WET", S1_WET, S2_HOME, activeDistanceCm, "WET", "VALID", readFilteredMetalAdc(), false, false);
             break;
           }
 
           if (candidate == AI_CLASS_DRY) {
-            // DRY path: move Servo 1 to pass item to Stage 2 metal plates
-            wetDryServo.write(S1_DRY_PASS);
-            metalServo.write(S2_HOME);
+            // DRY path: move Servo 1 (D9) to Dry Pass while Servo 2 (D8) stays at Home
+            writeServosSafe(S1_DRY_PASS, S2_HOME);
             Serial.print(F("SERVO:S1="));
             Serial.print(S1_DRY_PASS);
             Serial.print(F("|S2="));
             Serial.println(S2_HOME);
-            Serial.println(F("STAGE:CHECKING_METAL"));
-            enterState(STATE_CHECK_METAL);
+            enterState(STATE_PASS_TO_STAGE2);
             break;
           }
         }
@@ -598,40 +654,42 @@ void loop() {
       break;
     }
 
+    case STATE_PASS_TO_STAGE2: {
+      // Keep polling metal plates during drop, but keep Servo 2 (D8) strictly at Home
+      sampleAndLatchMetal(now, false);
+      if (now - stateStartMs >= S1_PASS_HOLD_MS) {
+        // Return main Servo 1 (D9) to Home (90 deg) BEFORE allowing Servo 2 (D8) to move
+        writeServosSafe(S1_HOME, S2_HOME);
+        Serial.print(F("SERVO:S1="));
+        Serial.print(S1_HOME);
+        Serial.print(F("|S2="));
+        Serial.println(S2_HOME);
+        enterState(STATE_HOME_MAIN_BEFORE_S2);
+      }
+      break;
+    }
+
+    case STATE_HOME_MAIN_BEFORE_S2: {
+      sampleAndLatchMetal(now, false);
+      if (now - stateStartMs >= S1_HOME_SETTLE_MS) {
+        Serial.println(F("STAGE:CHECKING_METAL"));
+        enterState(STATE_CHECK_METAL);
+      }
+      break;
+    }
+
     case STATE_CHECK_METAL: {
-      int adcVal = readFilteredMetalAdc();
-      if (adcVal > peakMetalAdc) {
-        peakMetalAdc = adcVal;
-      }
-
-      bool contactNow = (adcVal >= activeMetalThreshold);
-
-      if (contactNow) {
-        if (!metalDebouncing) {
-          metalDebouncing = true;
-          metalDebounceStartMs = now;
-        } else if (!metalLatched && (now - metalDebounceStartMs >= METAL_DEBOUNCE_MS)) {
-          metalLatched = true;
-          emitMetalTelemetry(adcVal, true, true);
-        }
-      } else {
-        metalDebouncing = false;
-      }
-
-      if ((now - lastSampleMs >= 120) || ((contactNow ? 1 : 0) != lastReportedMetalContact)) {
-        lastSampleMs = now;
-        lastReportedMetalContact = contactNow ? 1 : 0;
-        emitMetalTelemetry(adcVal, contactNow, metalLatched);
-      }
+      sampleAndLatchMetal(now, true);
 
       bool metalWindowDone = (now - stateStartMs >= METAL_WAIT_MS);
       bool latchedSettled = metalLatched && (now - metalDebounceStartMs >= METAL_POST_LATCH_HOLD_MS);
 
       if (latchedSettled || metalWindowDone) {
+        // Servo 1 is verified Homed (90 deg); now Servo 2 (D8) moves to Metal (150) or Dry (30)
         if (metalLatched) {
-          actuateAndHold("METAL", S1_DRY_PASS, S2_METAL, activeDistanceCm, "DRY", "VALID", peakMetalAdc, true, false);
+          actuateAndHold("METAL", S1_HOME, S2_METAL, activeDistanceCm, "DRY", "VALID", peakMetalAdc, true, false);
         } else {
-          actuateAndHold("DRY", S1_DRY_PASS, S2_DRY, activeDistanceCm, "DRY", "VALID", peakMetalAdc, false, false);
+          actuateAndHold("DRY", S1_HOME, S2_DRY, activeDistanceCm, "DRY", "VALID", peakMetalAdc, false, false);
         }
       }
       break;
