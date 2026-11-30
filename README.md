@@ -6,7 +6,7 @@ Real-time **Web Serial API** monitoring dashboard and state-machine **Arduino Un
 
 - **WitBlox AI Vision Integration (`D4` / `D5`)**: Phone runs WitBlox AI training/detection (`DRY` and `WET`) and drives the Blox physical hardware outputs read by Arduino Uno with stability filtering, conflict detection, and safe `UNKNOWN` / `CONFLICT` hold (never defaulting to `DRY`).
 - **Protected Two-Plate Metal Sensing (`A1`)**: Uses `5V → 1 kΩ → Plate A` and `Plate B → A1` with a `10 kΩ` pull-down to `GND`, default threshold `60`, 5-sample median filtering, debounce, single-contact cycle latching, and live calibration controls in the dashboard.
-- **Dual-Servo Animated Visualizer**: Tracks **Servo 1 (Main Wet/Dry · Pin D9)** and **Servo 2 (Metal/Dry · Pin D8, interlocked to move only when Servo 1 is Homed at `90°`)** with live HC-SR04 distance (`4–12 cm` median + 3 confirmations).
+- **Tri-Servo Interlocked Visualizer**: Tracks **Servo 1 (Main Wet/Dry · Pin D9)**, **Servo 2 (Dry/Metal · Pin D10)**, and **Servo 3 (Wet Side · Pin D8)**—both secondary servos wait until Servo 1 is Homed at `90°`—with live HC-SR04 distance (`4–12 cm` median + 3 confirmations).
 - **Chamber Counters, AI Error Tracking & CSV Export**: Real-time counts for **Metal**, **Dry**, **Wet**, and optional **Sanitary** waste, plus AI fault logs and full CSV export.
 - **Raw Serial Monitor & TX Commands**: Live RX/TX console supporting `PING`, `READ_SENSORS`, `SET_METAL_THRESHOLD:<n>`, `TEST_METAL`, `TEST_DRY`, `TEST_WET`, `HOME`, and `RESET`.
 - **Demo Mode & Standalone HTML Export**: Test every sorting path without hardware or download a self-contained single-file HTML dashboard.
@@ -22,7 +22,8 @@ Real-time **Web Serial API** monitoring dashboard and state-machine **Arduino Un
 | Two-Plate Metal Sensor | `A1` | `5V → 1 kΩ → Plate A`, `Plate B → A1`, `10 kΩ` pull-down `A1 → GND` (default threshold `60`) |
 | HC-SR04 `TRIG` / `ECHO` | `D6` / `D7` | 3-ping median filter, triggers in `4–12 cm` (3 confirmations) |
 | Servo 1 (Main Wet / Dry) | `D9` | `20°` Wet · `90°` Home · `160°` Dry Pass |
-| Servo 2 (Metal / Dry) | `D8` | `30°` Dry · `90°` Home · `150°` Metal (moves only when `D9` is at `90°`) |
+| Servo 2 (Dry / Metal) | `D10` | `30°` Dry · `90°` Home · `150°` Metal (moves only when `D9` is at `90°`) |
+| Servo 3 (Wet Diverter) | `D8` | `90°` Home · `150°` Wet (moves on WET after `D9` returns to `90°`) |
 | Optional Sanitary Input | `D11` | Disabled by default (`ENABLE_4WAY_SANITARY = false`) |
 | Servo Power (`VCC` / `GND`) | External `5V–6V (2A–3A)` | Never power servos from Arduino `5V` or WitBlox pins; tie common `GND` |
 

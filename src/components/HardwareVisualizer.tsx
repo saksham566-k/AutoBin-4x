@@ -232,6 +232,11 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
     { deg: 150, label: 'Metal', color: CATEGORY_META.METAL.strokeHex },
   ];
 
+  const servo3Targets: ServoTarget[] = [
+    { deg: 90, label: 'Home', color: '#94A3B8' },
+    { deg: 150, label: 'Wet', color: CATEGORY_META.WET.strokeHex },
+  ];
+
   const servo1Color =
     snapshot.servo1Angle <= 40
       ? CATEGORY_META.WET.strokeHex
@@ -246,6 +251,11 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
       ? CATEGORY_META.DRY.strokeHex
       : snapshot.servo2Angle >= 125
       ? CATEGORY_META.METAL.strokeHex
+      : '#38BDF8';
+
+  const servo3Color =
+    snapshot.servo3Angle >= 125
+      ? CATEGORY_META.WET.strokeHex
       : '#38BDF8';
 
   const distancePct =
@@ -289,55 +299,68 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
         <div>
           <h2 className="text-base font-semibold text-white">
-            Dual-Servo & Sensor Telemetry
+            Tri-Servo & Sensor Telemetry
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            HC-SR04 (D6/D7) · WitBlox AI Vision Inputs (D4 DRY / D5 WET) · Two-Plate Metal (A1) · Servos (D9 Main / D8 Stage 2)
+            HC-SR04 (D6/D7) · WitBlox AI Vision Inputs (D4 DRY / D5 WET) · Two-Plate Metal (A1) · Servos (D9 Main / D10 Dry-Metal / D8 Wet)
           </p>
         </div>
         <div className="flex items-center gap-5 shrink-0 font-mono tabular-nums">
           <div className="text-right">
-            <div className="text-[11px] text-slate-400">Servo 1 (Wet/Dry)</div>
+            <div className="text-[11px] text-slate-400">Servo 1 (D9)</div>
             <div className="text-base font-bold" style={{ color: servo1Color }}>
               {snapshot.servo1Angle}°
             </div>
           </div>
           <div className="text-right">
-            <div className="text-[11px] text-slate-400">Servo 2 (Metal/Dry)</div>
+            <div className="text-[11px] text-slate-400">Servo 2 (D10)</div>
             <div className="text-base font-bold" style={{ color: servo2Color }}>
               {snapshot.servo2Angle}°
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="text-[11px] text-slate-400">Servo 3 (D8)</div>
+            <div className="text-base font-bold" style={{ color: servo3Color }}>
+              {snapshot.servo3Angle}°
             </div>
           </div>
         </div>
       </div>
 
-      {/* Main Split: Servo Dials + Live Sensor Panels */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Dual Servo Dials */}
-        <div className="xl:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <SingleServoDial
-            title="Servo 1 · Wet / Dry"
-            subtitle="STAGE 1 CHUTE · PIN D9"
-            angle={snapshot.servo1Angle}
-            targets={servo1Targets}
-            activeColor={servo1Color}
-            pulseActive={isSortingOrDetected && snapshot.servo1Angle !== 90}
-          />
-          <SingleServoDial
-            title="Servo 2 · Metal / Dry"
-            subtitle="STAGE 2 CHUTE · PIN D8"
-            angle={snapshot.servo2Angle}
-            targets={servo2Targets}
-            activeColor={servo2Color}
-            pulseActive={
-              (snapshot.stage === 'CHECKING_METAL' || snapshot.servo2Angle !== 90) &&
-              isSortingOrDetected
-            }
-          />
-        </div>
+      {/* Tri-Servo Dials */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <SingleServoDial
+          title="Servo 1 · Main Wet / Dry"
+          subtitle="STAGE 1 CHUTE · PIN D9"
+          angle={snapshot.servo1Angle}
+          targets={servo1Targets}
+          activeColor={servo1Color}
+          pulseActive={isSortingOrDetected && snapshot.servo1Angle !== 90}
+        />
+        <SingleServoDial
+          title="Servo 2 · Metal / Dry"
+          subtitle="STAGE 2 CHUTE · PIN D10"
+          angle={snapshot.servo2Angle}
+          targets={servo2Targets}
+          activeColor={servo2Color}
+          pulseActive={
+            (snapshot.stage === 'CHECKING_METAL' || snapshot.servo2Angle !== 90) &&
+            isSortingOrDetected
+          }
+        />
+        <SingleServoDial
+          title="Servo 3 · Wet Side"
+          subtitle="WET CHUTE · PIN D8"
+          angle={snapshot.servo3Angle}
+          targets={servo3Targets}
+          activeColor={servo3Color}
+          pulseActive={snapshot.servo3Angle !== 90 && isSortingOrDetected}
+        />
+      </div>
 
-        {/* Sensor Telemetry Readout Column */}
-        <div className="xl:col-span-6 space-y-4">
+      {/* Sensor Telemetry Panels */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className="lg:col-span-6 space-y-4">
           {/* HC-SR04 Ultrasonic */}
           <div>
             <div className="flex items-center justify-between text-xs mb-1.5">
@@ -433,7 +456,10 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
             </div>
           </div>
 
-          {/* WitBlox AI Vision Digital Inputs (Read via Arduino) */}
+        </div>
+
+        {/* WitBlox AI Vision Digital Inputs (Read via Arduino) */}
+        <div className="lg:col-span-6">
           <div
             className={`border rounded-lg p-3.5 transition-colors ${
               snapshot.stage === 'AI_ERROR'

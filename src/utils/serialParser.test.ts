@@ -20,9 +20,9 @@ function runTests() {
     'ARDUINO_SKETCH_CODE must match AutoBin4x_Telemetry.ino identically'
   );
 
-  // 2. Verify WET event parsing
+  // 2. Verify WET event parsing (Servo 1 Homed to 90° before Servo 3 on D8 moves to 150°)
   const wetEv = parseSerialLine(
-    'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:20|S2:90'
+    'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:90|S2:90|S3:150'
   );
   assert.equal(wetEv.eventCategory, 'WET');
   assert.equal(wetEv.distanceCm, 6);
@@ -30,23 +30,25 @@ function runTests() {
   assert.equal(wetEv.aiValidity, 'VALID');
   assert.equal(wetEv.metalAdc, 18);
   assert.equal(wetEv.metalLatched, false);
-  assert.equal(wetEv.servo1Angle, 20);
+  assert.equal(wetEv.servo1Angle, 90);
   assert.equal(wetEv.servo2Angle, 90);
+  assert.equal(wetEv.servo3Angle, 150);
   assert.equal(wetEv.isTestSource, undefined);
 
-  // 3. Verify DRY event parsing (Servo 1 Homed to 90° before Servo 2 on D8 moves to 30°)
+  // 3. Verify DRY event parsing (Servo 1 Homed to 90° before Servo 2 on D10 moves to 30°)
   const dryEv = parseSerialLine(
-    'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:22|METAL:0|S1:90|S2:30'
+    'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:22|METAL:0|S1:90|S2:30|S3:90'
   );
   assert.equal(dryEv.eventCategory, 'DRY');
   assert.equal(dryEv.aiClassification, 'DRY');
   assert.equal(dryEv.servo1Angle, 90);
   assert.equal(dryEv.servo2Angle, 30);
+  assert.equal(dryEv.servo3Angle, 90);
   assert.equal(dryEv.metalLatched, false);
 
-  // 4. Verify METAL event parsing (Servo 1 Homed to 90° before Servo 2 on D8 moves to 150°)
+  // 4. Verify METAL event parsing (Servo 1 Homed to 90° before Servo 2 on D10 moves to 150°)
   const metalEv = parseSerialLine(
-    'EVENT:METAL|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150'
+    'EVENT:METAL|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|S3:90'
   );
   assert.equal(metalEv.eventCategory, 'METAL');
   assert.equal(metalEv.aiClassification, 'DRY');
@@ -54,6 +56,7 @@ function runTests() {
   assert.equal(metalEv.metalLatched, true);
   assert.equal(metalEv.servo1Angle, 90);
   assert.equal(metalEv.servo2Angle, 150);
+  assert.equal(metalEv.servo3Angle, 90);
 
   // 5. Verify UNKNOWN and CONFLICT AI error events (must NOT classify as DRY)
   const unknownEv = parseSerialLine(
@@ -112,7 +115,7 @@ function runTests() {
 
   // 9. Verify TEST command SOURCE:TEST separation
   const testLine = parseSerialLine(
-    'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|SOURCE:TEST'
+    'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|S3:90|SOURCE:TEST'
   );
   assert.equal(testLine.eventCategory, 'METAL');
   assert.equal(testLine.isTestSource, true);

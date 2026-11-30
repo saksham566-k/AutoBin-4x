@@ -46,6 +46,7 @@ const INITIAL_SNAPSHOT: HardwareSnapshot = {
   metalLatched: false,
   servo1Angle: 90,
   servo2Angle: 90,
+  servo3Angle: 90,
   stage: 'IDLE',
   lastCategory: null,
   lastEventTimestamp: null,
@@ -164,6 +165,7 @@ export default function App() {
             parsed.metalLatched !== undefined ? parsed.metalLatched : prev.metalLatched,
           servo1Angle: parsed.servo1Angle !== undefined ? parsed.servo1Angle : prev.servo1Angle,
           servo2Angle: parsed.servo2Angle !== undefined ? parsed.servo2Angle : prev.servo2Angle,
+          servo3Angle: parsed.servo3Angle !== undefined ? parsed.servo3Angle : prev.servo3Angle,
           stage: parsed.stage !== undefined ? parsed.stage : prev.stage,
         };
 
@@ -195,6 +197,7 @@ export default function App() {
           resultLabel: `Safe Hold · ${reasonLabel} (No Default to DRY)`,
           servo1Angle: parsed.servo1Angle ?? 90,
           servo2Angle: parsed.servo2Angle ?? 90,
+          servo3Angle: parsed.servo3Angle ?? 90,
           distanceCm: distVal,
           aiClassification: aiCls === 'NONE' ? 'UNKNOWN' : aiCls,
           aiValidity: aiVal === 'IDLE' ? 'UNKNOWN' : aiVal,
@@ -219,6 +222,7 @@ export default function App() {
         const meta = CATEGORY_META[cat];
         const s1Angle = parsed.servo1Angle ?? meta.servo1Target;
         const s2Angle = parsed.servo2Angle ?? meta.servo2Target;
+        const s3Angle = parsed.servo3Angle ?? meta.servo3Target;
         const nowStr = formatClockTime();
         const isTest = Boolean(parsed.isTestSource);
 
@@ -255,6 +259,7 @@ export default function App() {
             : `Segregated -> ${meta.chamberName}`,
           servo1Angle: s1Angle,
           servo2Angle: s2Angle,
+          servo3Angle: s3Angle,
           distanceCm: distVal,
           aiClassification: aiCls,
           aiValidity: aiVal,
@@ -269,8 +274,8 @@ export default function App() {
         setEvents((prev) => [newEvent, ...prev.slice(0, 199)]);
         setLatestAlertText(
           isTest
-            ? `Hardware Test (${meta.label}) actuated -> S1 ${s1Angle}° · S2 ${s2Angle}° at ${nowStr}`
-            : `1 ${meta.label} item segregated -> ${meta.chamberName} (S1 ${s1Angle}° · S2 ${s2Angle}°) at ${nowStr}`
+            ? `Hardware Test (${meta.label}) actuated -> S1 ${s1Angle}° · D10 ${s2Angle}° · D8 ${s3Angle}° at ${nowStr}`
+            : `1 ${meta.label} item segregated -> ${meta.chamberName} (S1 ${s1Angle}° · D10 ${s2Angle}° · D8 ${s3Angle}°) at ${nowStr}`
         );
         triggerFlash(cat);
       }
@@ -285,6 +290,7 @@ export default function App() {
       const meta = CATEGORY_META[category];
       const s1 = meta.servo1Target;
       const s2 = meta.servo2Target;
+      const s3 = meta.servo3Target;
 
       handleIncomingLine(`SENSOR:DIST=${dist}`, 'demo');
       handleIncomingLine('STAGE:CHECKING_AI', 'demo');
@@ -292,19 +298,24 @@ export default function App() {
       const t1 = window.setTimeout(() => {
         if (category === 'WET') {
           handleIncomingLine('AI:DRY=0|WET=1|CLASS=WET|VALID=VALID', 'demo');
+          // Move main Servo 1 (D9) to 20° Wet while D10 & D8 stay Homed at 90°
+          handleIncomingLine('SERVO:S1=20|S2=90|S3=90', 'demo');
         } else if (category === 'SANITARY') {
           handleIncomingLine('AI:DRY=0|WET=0|CLASS=NONE|VALID=VALID', 'demo');
         } else {
           handleIncomingLine('AI:DRY=1|WET=0|CLASS=DRY|VALID=VALID', 'demo');
-          // Move main Servo 1 (D9) to 160° Dry Pass while Servo 2 (D8) stays Homed at 90°
-          handleIncomingLine('SERVO:S1=160|S2=90', 'demo');
+          // Move main Servo 1 (D9) to 160° Dry Pass while D10 & D8 stay Homed at 90°
+          handleIncomingLine('SERVO:S1=160|S2=90|S3=90', 'demo');
         }
       }, 300);
 
       const t1b = window.setTimeout(() => {
-        if (category === 'METAL' || category === 'DRY') {
-          // Return main Servo 1 (D9) to Home (90°) BEFORE Servo 2 (D8) is allowed to move
-          handleIncomingLine('SERVO:S1=90|S2=90', 'demo');
+        if (category === 'WET') {
+          // Return main Servo 1 (D9) to Home (90°) BEFORE Servo 3 (D8) moves
+          handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo');
+        } else if (category === 'METAL' || category === 'DRY') {
+          // Return main Servo 1 (D9) to Home (90°) BEFORE Servo 2 (D10) moves
+          handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo');
           handleIncomingLine('STAGE:CHECKING_METAL', 'demo');
         }
       }, 780);
@@ -314,33 +325,33 @@ export default function App() {
           const highAdc = Math.min(1020, Math.max(thr + 120, 420 + Math.floor(Math.random() * 480)));
           handleIncomingLine(`METAL:ADC=${highAdc}|THR=${thr}|CONTACT=1|LATCHED=1`, 'demo');
           handleIncomingLine(
-            `EVENT:METAL|DIST:${dist}|AI:DRY|VALID:VALID|METAL_ADC:${highAdc}|METAL:1|S1:${s1}|S2:${s2}`,
+            `EVENT:METAL|DIST:${dist}|AI:DRY|VALID:VALID|METAL_ADC:${highAdc}|METAL:1|S1:${s1}|S2:${s2}|S3:${s3}`,
             'demo'
           );
         } else if (category === 'DRY') {
           const lowAdc = 10 + Math.floor(Math.random() * 25);
           handleIncomingLine(`METAL:ADC=${lowAdc}|THR=${thr}|CONTACT=0|LATCHED=0`, 'demo');
           handleIncomingLine(
-            `EVENT:DRY|DIST:${dist}|AI:DRY|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1}|S2:${s2}`,
+            `EVENT:DRY|DIST:${dist}|AI:DRY|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1}|S2:${s2}|S3:${s3}`,
             'demo'
           );
         } else if (category === 'WET') {
           const lowAdc = 10 + Math.floor(Math.random() * 25);
           handleIncomingLine(
-            `EVENT:WET|DIST:${dist}|AI:WET|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1}|S2:${s2}`,
+            `EVENT:WET|DIST:${dist}|AI:WET|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1}|S2:${s2}|S3:${s3}`,
             'demo'
           );
         } else {
           const lowAdc = 10 + Math.floor(Math.random() * 25);
           handleIncomingLine(
-            `EVENT:SANITARY|DIST:${dist}|AI:NONE|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1}|S2:${s2}`,
+            `EVENT:SANITARY|DIST:${dist}|AI:NONE|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1}|S2:${s2}|S3:${s3}`,
             'demo'
           );
         }
       }, 1300);
 
       const t3 = window.setTimeout(() => {
-        handleIncomingLine('SERVO:HOME:S1=90|S2=90', 'demo');
+        handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo');
         handleIncomingLine('STAGE:IDLE', 'demo');
         handleIncomingLine('Ready for next object...', 'demo');
       }, 2450);
@@ -560,31 +571,33 @@ export default function App() {
           handleIncomingLine(`ACK:THRESHOLD=${val}`, 'demo');
         }
       } else if (upper === 'TEST_METAL') {
-        handleIncomingLine('SERVO:S1=160|S2=90', 'demo');
-        handleIncomingLine('SERVO:S1=90|S2=90', 'demo');
+        handleIncomingLine('SERVO:S1=160|S2=90|S3=90', 'demo');
+        handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo');
         handleIncomingLine(
-          'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|SOURCE:TEST',
+          'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|S3:90|SOURCE:TEST',
           'demo'
         );
       } else if (upper === 'TEST_DRY') {
-        handleIncomingLine('SERVO:S1=160|S2=90', 'demo');
-        handleIncomingLine('SERVO:S1=90|S2=90', 'demo');
+        handleIncomingLine('SERVO:S1=160|S2=90|S3=90', 'demo');
+        handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo');
         handleIncomingLine(
-          'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:20|METAL:0|S1:90|S2:30|SOURCE:TEST',
+          'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:20|METAL:0|S1:90|S2:30|S3:90|SOURCE:TEST',
           'demo'
         );
       } else if (upper === 'TEST_WET') {
+        handleIncomingLine('SERVO:S1=20|S2=90|S3=90', 'demo');
+        handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo');
         handleIncomingLine(
-          'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:20|S2:90|SOURCE:TEST',
+          'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:90|S2:90|S3:150|SOURCE:TEST',
           'demo'
         );
       } else if (upper === 'TEST_SANITARY') {
         handleIncomingLine(
-          'EVENT:SANITARY|DIST:6|AI:NONE|VALID:VALID|METAL_ADC:18|METAL:0|S1:55|S2:90|SOURCE:TEST',
+          'EVENT:SANITARY|DIST:6|AI:NONE|VALID:VALID|METAL_ADC:18|METAL:0|S1:55|S2:90|S3:90|SOURCE:TEST',
           'demo'
         );
       } else if (upper === 'HOME') {
-        handleIncomingLine('SERVO:HOME:S1=90|S2=90', 'demo');
+        handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo');
         handleIncomingLine('STAGE:IDLE', 'demo');
       } else if (upper === 'RESET') {
         handleIncomingLine('ACK:RESET', 'demo');
@@ -637,7 +650,7 @@ export default function App() {
   const handleExportCsv = () => {
     if (events.length === 0) return;
     const header =
-      'Time,Result,Category,Chamber,DistanceCm,AiClassification,AiValidity,MetalAdc,MetalDetected,Servo1AngleDeg,Servo2AngleDeg,Source';
+      'Time,Result,Category,Chamber,DistanceCm,AiClassification,AiValidity,MetalAdc,MetalDetected,Servo1AngleDeg,Servo2AngleDeg,Servo3AngleDeg,Source';
     const rows = events.map((ev) =>
       [
         ev.timestamp,
@@ -651,6 +664,7 @@ export default function App() {
         ev.metalDetected ? '1' : '0',
         ev.servo1Angle,
         ev.servo2Angle,
+        ev.servo3Angle,
         ev.source,
       ].join(',')
     );

@@ -128,8 +128,8 @@ export const ChamberCards: React.FC<ChamberCardsProps> = ({
             </span>
             <span className="text-xs font-mono text-slate-400 tabular-nums">
               AI {snapshot.aiClassification} · A1{' '}
-              {snapshot.metalAdc !== null ? snapshot.metalAdc : '--'} · S1 {snapshot.servo1Angle}° ·
-              S2 {snapshot.servo2Angle}°
+              {snapshot.metalAdc !== null ? snapshot.metalAdc : '--'} · D9 {snapshot.servo1Angle}° ·
+              D10 {snapshot.servo2Angle}° · D8 {snapshot.servo3Angle}°
             </span>
           </div>
           <div className="mt-2 text-xs text-slate-400">

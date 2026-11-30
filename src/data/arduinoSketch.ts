@@ -19,11 +19,12 @@ export const ARDUINO_SKETCH_CODE = `/*
  *    - Protected circuit: 5V -> 1 kOhm resistor -> Plate A | Plate B -> A1 | 10 kOhm A1 -> GND.
  *    - Default threshold: METAL_ADC_THRESHOLD = 60 (calibrated via dashboard or sketch).
  *    - Uses 5-sample median filtering + debounce + cycle latch (detect once -> METAL).
- * 4. Dual-Servo Interlocked Sorting Mechanism:
- *    - Servo 1 (Pin D9, Main Wet/Dry): 20 deg = Wet | 90 deg = Home | 160 deg = Dry Pass
- *    - Servo 2 (Pin D8, Metal/Dry):    30 deg = Dry | 90 deg = Home | 150 deg = Metal
- *    - Safety interlock: Servo 2 (D8) ONLY moves when Servo 1 (D9) is back at Home (90 deg).
- *    - Power both servos from an external 5V-6V (2A-3A) supply with common GND.
+ * 4. Three-Servo Interlocked Sorting Mechanism:
+ *    - Servo 1 (Pin D9, Main Wet/Dry):   20 deg = Wet | 90 deg = Home | 160 deg = Dry Pass
+ *    - Servo 2 (Pin D10, Metal/Dry):     30 deg = Dry | 90 deg = Home | 150 deg = Metal
+ *    - Servo 3 (Pin D8, Wet Diverter):   90 deg = Home | 150 deg = Wet Side
+ *    - Safety interlock: Servo 2 (D10) and Servo 3 (D8) ONLY move when Servo 1 (D9) is at Home (90 deg).
+ *    - Power all servos from an external 5V-6V (2A-3A) supply with common GND.
  */
 
 #include <Servo.h>
@@ -35,8 +36,9 @@ const int AI_DRY_PIN        = 4;   // WitBlox AI Vision Output 1 (DRY) — verif
 const int AI_WET_PIN        = 5;   // WitBlox AI Vision Output 2 (WET) — verify electrical compatibility
 const int TRIG_PIN          = 6;   // HC-SR04 Trig
 const int ECHO_PIN          = 7;   // HC-SR04 Echo
-const int SERVO_METAL_PIN   = 8;   // Servo 2: Metal / Dry diverter (connected to D8)
+const int SERVO_WET_AUX_PIN = 8;   // Servo 3: Wet-side diverter (moves on WET detection)
 const int SERVO_WET_DRY_PIN = 9;   // Servo 1: Main Wet / Dry Pass diverter (connected to D9)
+const int SERVO_METAL_PIN   = 10;  // Servo 2: Stage 2 Dry / Metal diverter (connected to D10)
 const int SANITARY_PIN      = 11;  // Optional 4th chamber input (disabled by default)
 const int METAL_ANALOG_PIN  = A1;  // Two-plate metal contact sensing input
 
@@ -68,7 +70,7 @@ const unsigned long AI_SAMPLE_INTERVAL_MS        = 35;    // Interval between AI
 const int AI_REQUIRED_STABLE_SAMPLES             = 4;     // Consecutive matching AI samples required
 const unsigned long AI_CLASSIFICATION_TIMEOUT_MS = 2500;  // Timeout -> UNKNOWN / CONFLICT
 
-const unsigned long S1_PASS_HOLD_MS              = 900;   // Hold Servo 1 at Dry Pass before homing
+const unsigned long S1_PASS_HOLD_MS              = 900;   // Hold Servo 1 at Wet or Dry Pass before homing
 const unsigned long S1_HOME_SETTLE_MS            = 350;   // Wait for Servo 1 to reach 90 deg Home
 
 const unsigned long METAL_WAIT_MS                = 2000;  // Window to monitor plates at Stage 2
@@ -87,8 +89,11 @@ const int S1_SANITARY = 55;   // Optional 4-way Sanitary throw
 const int S1_DRY_PASS = 160;  // Increased symmetric Dry Pass throw (70 deg from Home)
 
 const int S2_HOME     = 90;
-const int S2_DRY      = 30;   // Servo 2 (D8) left/dry side (60 deg from Home)
-const int S2_METAL    = 150;  // Servo 2 (D8) right/metal side (60 deg from Home)
+const int S2_DRY      = 30;   // Servo 2 (D10) Dry side (60 deg from Home)
+const int S2_METAL    = 150;  // Servo 2 (D10) Metal side (60 deg from Home)
+
+const int S3_HOME     = 90;
+const int S3_WET      = 150;  // Servo 3 (D8) Wet side throw (change to 30 if mirrored)
 
 // ============================================================================
 // 5. STATE MACHINE & RUNTIME VARIABLES
@@ -97,6 +102,8 @@ enum SystemState {
   STATE_IDLE,
   STATE_SETTLE_AI,
   STATE_CHECK_AI,
+  STATE_PASS_WET,
+  STATE_HOME_MAIN_BEFORE_WET,
   STATE_PASS_TO_STAGE2,
   STATE_HOME_MAIN_BEFORE_S2,
   STATE_CHECK_METAL,
@@ -115,6 +122,7 @@ enum AiClass {
 
 Servo wetDryServo;
 Servo metalServo;
+Servo wetAuxServo;
 
 SystemState currentState = STATE_IDLE;
 unsigned long stateStartMs = 0;
@@ -125,6 +133,7 @@ unsigned long lastDemoTickMs = 0;
 int activeMetalThreshold = METAL_ADC_THRESHOLD;
 int currentS1Angle = S1_HOME;
 int currentS2Angle = S2_HOME;
+int currentS3Angle = S3_HOME;
 int confirmCount = 0;
 int clearCount = 0;
 int activeDistanceCm = -1;
@@ -252,21 +261,35 @@ const char* aiClassValidity(AiClass cls) {
 // ============================================================================
 // 7. SERVO INTERLOCK & TELEMETRY HELPERS
 // ============================================================================
-void writeServosSafe(int s1Target, int s2Target) {
-  // Interlock: Servo 2 (D8) can only move away from Home when Servo 1 (D9) is Homed
+void writeServosSafe(int s1Target, int s2Target, int s3Target) {
+  // Interlock: Servo 2 (D10) and Servo 3 (D8) can only move away from Home when Servo 1 (D9) is Homed
   int safeS2 = (s1Target == S1_HOME) ? s2Target : S2_HOME;
+  int safeS3 = (s1Target == S1_HOME) ? s3Target : S3_HOME;
   currentS1Angle = s1Target;
   currentS2Angle = safeS2;
+  currentS3Angle = safeS3;
   wetDryServo.write(currentS1Angle);
   metalServo.write(currentS2Angle);
+  wetAuxServo.write(currentS3Angle);
+}
+
+void emitServoPositions() {
+  Serial.print(F("SERVO:S1="));
+  Serial.print(currentS1Angle);
+  Serial.print(F("|S2="));
+  Serial.print(currentS2Angle);
+  Serial.print(F("|S3="));
+  Serial.println(currentS3Angle);
 }
 
 void returnServosHome() {
-  writeServosSafe(S1_HOME, S2_HOME);
+  writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
   Serial.print(F("SERVO:HOME:S1="));
   Serial.print(S1_HOME);
   Serial.print(F("|S2="));
-  Serial.println(S2_HOME);
+  Serial.print(S2_HOME);
+  Serial.print(F("|S3="));
+  Serial.println(S3_HOME);
 }
 
 void emitAiTelemetry(bool dryActive, bool wetActive, AiClass cls) {
@@ -343,6 +366,7 @@ void emitSortEvent(
   const char* eventKey,
   int s1Target,
   int s2Target,
+  int s3Target,
   int distCm,
   const char* aiLabel,
   const char* validLabel,
@@ -371,6 +395,8 @@ void emitSortEvent(
   Serial.print(s1Target);
   Serial.print(F("|S2:"));
   Serial.print(s2Target);
+  Serial.print(F("|S3:"));
+  Serial.print(s3Target);
   if (isTestCommand) {
     Serial.print(F("|SOURCE:TEST"));
   }
@@ -394,9 +420,9 @@ void enterState(SystemState next) {
   lastSampleMs = 0;
 }
 
-void actuateAndHold(const char* eventKey, int s1Target, int s2Target, int distCm, const char* aiLabel, const char* validLabel, int metalAdc, bool isMetal, bool isTest) {
-  writeServosSafe(s1Target, s2Target);
-  emitSortEvent(eventKey, currentS1Angle, currentS2Angle, distCm, aiLabel, validLabel, metalAdc, isMetal, isTest, nullptr);
+void actuateAndHold(const char* eventKey, int s1Target, int s2Target, int s3Target, int distCm, const char* aiLabel, const char* validLabel, int metalAdc, bool isMetal, bool isTest) {
+  writeServosSafe(s1Target, s2Target, s3Target);
+  emitSortEvent(eventKey, currentS1Angle, currentS2Angle, currentS3Angle, distCm, aiLabel, validLabel, metalAdc, isMetal, isTest, nullptr);
   enterState(STATE_HOLD_SORT);
 }
 
@@ -438,37 +464,31 @@ void checkSerialCommands() {
       Serial.println(F("ERR:INVALID_THRESHOLD_RANGE_10_1000"));
     }
   } else if (upper == "TEST_WET") {
-    actuateAndHold("WET", S1_WET, S2_HOME, 6, "WET", "VALID", readFilteredMetalAdc(), false, true);
+    writeServosSafe(S1_WET, S2_HOME, S3_HOME);
+    emitServoPositions();
+    delay(S1_PASS_HOLD_MS);
+    writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+    emitServoPositions();
+    delay(S1_HOME_SETTLE_MS);
+    actuateAndHold("WET", S1_HOME, S2_HOME, S3_WET, 6, "WET", "VALID", readFilteredMetalAdc(), false, true);
   } else if (upper == "TEST_DRY") {
-    writeServosSafe(S1_DRY_PASS, S2_HOME);
-    Serial.print(F("SERVO:S1="));
-    Serial.print(S1_DRY_PASS);
-    Serial.print(F("|S2="));
-    Serial.println(S2_HOME);
+    writeServosSafe(S1_DRY_PASS, S2_HOME, S3_HOME);
+    emitServoPositions();
     delay(S1_PASS_HOLD_MS);
-    writeServosSafe(S1_HOME, S2_HOME);
-    Serial.print(F("SERVO:S1="));
-    Serial.print(S1_HOME);
-    Serial.print(F("|S2="));
-    Serial.println(S2_HOME);
+    writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+    emitServoPositions();
     delay(S1_HOME_SETTLE_MS);
-    actuateAndHold("DRY", S1_HOME, S2_DRY, 7, "DRY", "VALID", 20, false, true);
+    actuateAndHold("DRY", S1_HOME, S2_DRY, S3_HOME, 7, "DRY", "VALID", 20, false, true);
   } else if (upper == "TEST_METAL") {
-    writeServosSafe(S1_DRY_PASS, S2_HOME);
-    Serial.print(F("SERVO:S1="));
-    Serial.print(S1_DRY_PASS);
-    Serial.print(F("|S2="));
-    Serial.println(S2_HOME);
+    writeServosSafe(S1_DRY_PASS, S2_HOME, S3_HOME);
+    emitServoPositions();
     delay(S1_PASS_HOLD_MS);
-    writeServosSafe(S1_HOME, S2_HOME);
-    Serial.print(F("SERVO:S1="));
-    Serial.print(S1_HOME);
-    Serial.print(F("|S2="));
-    Serial.println(S2_HOME);
+    writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+    emitServoPositions();
     delay(S1_HOME_SETTLE_MS);
-    actuateAndHold("METAL", S1_HOME, S2_METAL, 6, "DRY", "VALID", 850, true, true);
+    actuateAndHold("METAL", S1_HOME, S2_METAL, S3_HOME, 6, "DRY", "VALID", 850, true, true);
   } else if (upper == "TEST_SANITARY") {
-    actuateAndHold("SANITARY", S1_SANITARY, S2_HOME, 6, "SANITARY", "VALID", readFilteredMetalAdc(), false, true);
+    actuateAndHold("SANITARY", S1_SANITARY, S2_HOME, S3_HOME, 6, "SANITARY", "VALID", readFilteredMetalAdc(), false, true);
   } else if (upper == "DEMO_ON") {
     serialDemoMode = true;
     lastDemoTickMs = millis();
@@ -492,11 +512,11 @@ void runSerialDemoTick() {
   lastDemoTickMs = millis();
 
   if (demoStep == 0) {
-    actuateAndHold("METAL", S1_HOME, S2_METAL, 6, "DRY", "VALID", 840, true, false);
+    actuateAndHold("METAL", S1_HOME, S2_METAL, S3_HOME, 6, "DRY", "VALID", 840, true, false);
   } else if (demoStep == 1) {
-    actuateAndHold("DRY", S1_HOME, S2_DRY, 7, "DRY", "VALID", 18, false, false);
+    actuateAndHold("DRY", S1_HOME, S2_DRY, S3_HOME, 7, "DRY", "VALID", 18, false, false);
   } else {
-    actuateAndHold("WET", S1_WET, S2_HOME, 5, "WET", "VALID", 15, false, false);
+    actuateAndHold("WET", S1_HOME, S2_HOME, S3_WET, 5, "WET", "VALID", 15, false, false);
   }
   demoStep = (demoStep + 1) % 3;
 }
@@ -519,6 +539,7 @@ void setup() {
 
   wetDryServo.attach(SERVO_WET_DRY_PIN);
   metalServo.attach(SERVO_METAL_PIN);
+  wetAuxServo.attach(SERVO_WET_AUX_PIN);
   returnServosHome();
   delay(400);
 
@@ -530,6 +551,8 @@ void setup() {
   Serial.print(SERVO_WET_DRY_PIN);
   Serial.print(F("|S2_PIN=D"));
   Serial.print(SERVO_METAL_PIN);
+  Serial.print(F("|S3_PIN=D"));
+  Serial.print(SERVO_WET_AUX_PIN);
   Serial.print(F("|METAL_PIN=A1|THR="));
   Serial.println(activeMetalThreshold);
   emitIdleCalibrationHeartbeat();
@@ -567,7 +590,7 @@ void loop() {
         Serial.println(F("STAGE:CHECKING_AI"));
 
         if (ENABLE_4WAY_SANITARY && digitalRead(SANITARY_PIN) == SANITARY_ACTIVE_STATE) {
-          actuateAndHold("SANITARY", S1_SANITARY, S2_HOME, activeDistanceCm, "SANITARY", "VALID", readFilteredMetalAdc(), false, false);
+          actuateAndHold("SANITARY", S1_SANITARY, S2_HOME, S3_HOME, activeDistanceCm, "SANITARY", "VALID", readFilteredMetalAdc(), false, false);
         } else {
           enterState(STATE_SETTLE_AI);
         }
@@ -610,18 +633,17 @@ void loop() {
           emitAiTelemetry(dryActive, wetActive, candidate);
 
           if (candidate == AI_CLASS_WET) {
-            // WET path: main Servo 1 (D9) routes directly to Wet; Servo 2 (D8) stays at Home
-            actuateAndHold("WET", S1_WET, S2_HOME, activeDistanceCm, "WET", "VALID", readFilteredMetalAdc(), false, false);
+            // WET path: move Servo 1 (D9) to 20 deg while D10 & D8 stay Homed, then home D9 before moving D8
+            writeServosSafe(S1_WET, S2_HOME, S3_HOME);
+            emitServoPositions();
+            enterState(STATE_PASS_WET);
             break;
           }
 
           if (candidate == AI_CLASS_DRY) {
-            // DRY path: move Servo 1 (D9) to Dry Pass while Servo 2 (D8) stays at Home
-            writeServosSafe(S1_DRY_PASS, S2_HOME);
-            Serial.print(F("SERVO:S1="));
-            Serial.print(S1_DRY_PASS);
-            Serial.print(F("|S2="));
-            Serial.println(S2_HOME);
+            // DRY path: move Servo 1 (D9) to 160 deg Dry Pass while D10 & D8 stay at Home
+            writeServosSafe(S1_DRY_PASS, S2_HOME, S3_HOME);
+            emitServoPositions();
             enterState(STATE_PASS_TO_STAGE2);
             break;
           }
@@ -641,6 +663,7 @@ void loop() {
           "ERROR",
           S1_HOME,
           S2_HOME,
+          S3_HOME,
           activeDistanceCm,
           aiClassToString(finalFail),
           aiClassValidity(finalFail),
@@ -656,16 +679,31 @@ void loop() {
       break;
     }
 
+    case STATE_PASS_WET: {
+      if (now - stateStartMs >= S1_PASS_HOLD_MS) {
+        // Return main Servo 1 (D9) to Home (90 deg) BEFORE moving Wet Servo 3 (D8)
+        writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+        emitServoPositions();
+        enterState(STATE_HOME_MAIN_BEFORE_WET);
+      }
+      break;
+    }
+
+    case STATE_HOME_MAIN_BEFORE_WET: {
+      if (now - stateStartMs >= S1_HOME_SETTLE_MS) {
+        // Main Servo 1 (D9) is verified Homed; now move Servo 3 (D8) to Wet side (150 deg)
+        actuateAndHold("WET", S1_HOME, S2_HOME, S3_WET, activeDistanceCm, "WET", "VALID", readFilteredMetalAdc(), false, false);
+      }
+      break;
+    }
+
     case STATE_PASS_TO_STAGE2: {
-      // Keep polling metal plates during drop, but keep Servo 2 (D8) strictly at Home
+      // Keep polling metal plates during drop, while D10 & D8 stay strictly at Home
       sampleAndLatchMetal(now, false);
       if (now - stateStartMs >= S1_PASS_HOLD_MS) {
-        // Return main Servo 1 (D9) to Home (90 deg) BEFORE allowing Servo 2 (D8) to move
-        writeServosSafe(S1_HOME, S2_HOME);
-        Serial.print(F("SERVO:S1="));
-        Serial.print(S1_HOME);
-        Serial.print(F("|S2="));
-        Serial.println(S2_HOME);
+        // Return main Servo 1 (D9) to Home (90 deg) BEFORE allowing Servo 2 (D10) to move
+        writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+        emitServoPositions();
         enterState(STATE_HOME_MAIN_BEFORE_S2);
       }
       break;
@@ -687,11 +725,11 @@ void loop() {
       bool latchedSettled = metalLatched && (now - metalDebounceStartMs >= METAL_POST_LATCH_HOLD_MS);
 
       if (latchedSettled || metalWindowDone) {
-        // Servo 1 is verified Homed (90 deg); now Servo 2 (D8) moves to Metal (150) or Dry (30)
+        // Main Servo 1 (D9) is verified Homed (90 deg); now Servo 2 (D10) moves to Metal (150) or Dry (30)
         if (metalLatched) {
-          actuateAndHold("METAL", S1_HOME, S2_METAL, activeDistanceCm, "DRY", "VALID", peakMetalAdc, true, false);
+          actuateAndHold("METAL", S1_HOME, S2_METAL, S3_HOME, activeDistanceCm, "DRY", "VALID", peakMetalAdc, true, false);
         } else {
-          actuateAndHold("DRY", S1_HOME, S2_DRY, activeDistanceCm, "DRY", "VALID", peakMetalAdc, false, false);
+          actuateAndHold("DRY", S1_HOME, S2_DRY, S3_HOME, activeDistanceCm, "DRY", "VALID", peakMetalAdc, false, false);
         }
       }
       break;
@@ -904,9 +942,9 @@ export function generateStandaloneHtml(): string {
     <div class="status-line" id="statusLine">Status: Disconnected · Ready for USB Serial (Chrome / Edge)</div>
 
     <div class="demo-actions" id="demoActions">
-      <button type="button" onclick="simulateEvent('METAL')">+ Sim Metal (D8 150°)</button>
-      <button type="button" onclick="simulateEvent('DRY')">+ Sim Dry (D8 30°)</button>
-      <button type="button" onclick="simulateEvent('WET')">+ Sim Wet (D9 20°)</button>
+      <button type="button" onclick="simulateEvent('METAL')">+ Sim Metal (D10 150°)</button>
+      <button type="button" onclick="simulateEvent('DRY')">+ Sim Dry (D10 30°)</button>
+      <button type="button" onclick="simulateEvent('WET')">+ Sim Wet (D8 150°)</button>
       <button type="button" onclick="simulateError('AI_UNKNOWN')">+ Sim AI Unknown Hold</button>
     </div>
 
@@ -922,9 +960,9 @@ export function generateStandaloneHtml(): string {
         <div class="card-meta" id="metalMeta">Threshold: 60 · Contact: Open · Latch: Cleared</div>
       </div>
       <div class="card">
-        <div class="card-title">Ultrasonic & Dual Servos</div>
+        <div class="card-title">Ultrasonic & Tri-Servos</div>
         <div class="card-count" id="sensorReadout" style="font-size:24px">-- cm</div>
-        <div class="card-meta" id="servoMeta">S1: 90° · S2: 90° · Stage: IDLE</div>
+        <div class="card-meta" id="servoMeta">D9: 90° · D10: 90° · D8: 90° · IDLE</div>
       </div>
     </div>
 
@@ -932,17 +970,17 @@ export function generateStandaloneHtml(): string {
       <div class="card">
         <div class="card-title" style="color:var(--metal)">Metal Segregated</div>
         <div class="card-count" id="countMETAL">0</div>
-        <div class="card-meta">S1 160°→90° · S2 (D8) 150° · Metal Chamber</div>
+        <div class="card-meta">S1 160°→90° · D10 150° · Metal Chamber</div>
       </div>
       <div class="card">
         <div class="card-title" style="color:var(--dry)">Dry Segregated</div>
         <div class="card-count" id="countDRY">0</div>
-        <div class="card-meta">S1 160°→90° · S2 (D8) 30° · Dry Chamber</div>
+        <div class="card-meta">S1 160°→90° · D10 30° · Dry Chamber</div>
       </div>
       <div class="card">
         <div class="card-title" style="color:var(--wet)">Wet Segregated</div>
         <div class="card-count" id="countWET">0</div>
-        <div class="card-meta">S1 (D9) 20° · S2 90° · Wet Chamber</div>
+        <div class="card-meta">S1 20°→90° · D8 150° · Wet Chamber</div>
       </div>
     </div>
 
@@ -981,7 +1019,7 @@ export function generateStandaloneHtml(): string {
     const state = {
       dist: null, aiDry: null, aiWet: null, aiClass: 'NONE', aiValid: 'IDLE',
       metalAdc: null, metalThr: 60, metalContact: false, metalLatched: false,
-      s1: 90, s2: 90, stage: 'IDLE'
+      s1: 90, s2: 90, s3: 90, stage: 'IDLE'
     };
 
     const connectBtn = document.getElementById('connectBtn');
@@ -1017,7 +1055,7 @@ export function generateStandaloneHtml(): string {
         ' · Latch: ' + (state.metalLatched ? 'Latched' : 'Cleared');
       document.getElementById('sensorReadout').textContent = state.dist !== null ? state.dist + ' cm' : '-- cm';
       document.getElementById('servoMeta').textContent =
-        'S1: ' + state.s1 + '° · S2: ' + state.s2 + '° · Stage: ' + state.stage;
+        'D9: ' + state.s1 + '° · D10: ' + state.s2 + '° · D8: ' + state.s3 + '° · ' + state.stage;
     }
 
     function renderEvents() {
@@ -1028,7 +1066,7 @@ export function generateStandaloneHtml(): string {
       activityLog.innerHTML = events.map(e =>
         '<div class="log-row">' +
         '<div><strong>' + e.title + '</strong> · AI ' + e.ai + ' (' + e.valid + ') · A1 ' +
-        (e.adc !== null ? e.adc : '--') + ' · S1 ' + e.s1 + '° · S2 ' + e.s2 + '° · ' + e.source + '</div>' +
+        (e.adc !== null ? e.adc : '--') + ' · S1 ' + e.s1 + '° · S2 ' + e.s2 + '° · S3 ' + e.s3 + '° · ' + e.source + '</div>' +
         '<div class="sub">' + e.time + '</div>' +
         '</div>'
       ).join('');
@@ -1064,10 +1102,11 @@ export function generateStandaloneHtml(): string {
         if (ad) state.aiDry = ad[1] === '1';
         if (aw) state.aiWet = aw[1] === '1';
       } else if (u.startsWith('SERVO:')) {
-        const s1m = line.match(/S1[:=](\\d+)/i), s2m = line.match(/S2[:=](\\d+)/i);
+        const s1m = line.match(/S1[:=](\\d+)/i), s2m = line.match(/S2[:=](\\d+)/i), s3m = line.match(/S3[:=](\\d+)/i);
         if (s1m) state.s1 = parseInt(s1m[1], 10);
         if (s2m) state.s2 = parseInt(s2m[1], 10);
-        if (u.includes('HOME')) { state.s1 = 90; state.s2 = 90; state.stage = 'RETURNING_HOME'; state.metalLatched = false; }
+        if (s3m) state.s3 = parseInt(s3m[1], 10);
+        if (u.includes('HOME')) { state.s1 = 90; state.s2 = 90; state.s3 = 90; state.stage = 'RETURNING_HOME'; state.metalLatched = false; }
       } else if (u.startsWith('EVENT:')) {
         const parts = line.split('|');
         const map = {};
@@ -1079,9 +1118,10 @@ export function generateStandaloneHtml(): string {
         const isTest = (map.SOURCE || '').toUpperCase() === 'TEST';
         const s1 = map.S1 ? parseInt(map.S1, 10) : 90;
         const s2 = map.S2 ? parseInt(map.S2, 10) : 90;
+        const s3 = map.S3 ? parseInt(map.S3, 10) : 90;
         const adc = map.METAL_ADC ? parseInt(map.METAL_ADC, 10) : state.metalAdc;
         const dist = map.DIST ? parseInt(map.DIST, 10) : state.dist;
-        state.s1 = s1; state.s2 = s2; state.metalAdc = adc; state.dist = dist;
+        state.s1 = s1; state.s2 = s2; state.s3 = s3; state.metalAdc = adc; state.dist = dist;
         if (map.AI) state.aiClass = map.AI.toUpperCase();
         if (map.VALID) state.aiValid = map.VALID.toUpperCase();
 
@@ -1089,7 +1129,7 @@ export function generateStandaloneHtml(): string {
           state.stage = 'AI_ERROR';
           events.unshift({
             time: nowTime(), title: 'AI Signal Error (' + (map.REASON || 'UNKNOWN') + ') — Safe Hold 90°',
-            category: 'ERROR', ai: state.aiClass, valid: state.aiValid, adc, metal: false, s1: 90, s2: 90, dist, source: 'Arduino'
+            category: 'ERROR', ai: state.aiClass, valid: state.aiValid, adc, metal: false, s1: 90, s2: 90, s3: 90, dist, source: 'Arduino'
           });
         } else if (counts[ev] !== undefined) {
           state.stage = 'SORTING';
@@ -1097,7 +1137,7 @@ export function generateStandaloneHtml(): string {
           events.unshift({
             time: nowTime(),
             title: (isTest ? 'Hardware Test -> ' : '1 ' + ev + ' item -> ') + ev + ' Chamber',
-            category: ev, ai: state.aiClass, valid: state.aiValid, adc, metal: ev === 'METAL', s1, s2, dist,
+            category: ev, ai: state.aiClass, valid: state.aiValid, adc, metal: ev === 'METAL', s1, s2, s3, dist,
             source: isTest ? 'Test' : 'Arduino'
           });
         }
@@ -1164,26 +1204,28 @@ export function generateStandaloneHtml(): string {
       parseLine('STAGE:CHECKING_AI');
       if (cat === 'WET') {
         parseLine('AI:DRY=0|WET=1|CLASS=WET|VALID=VALID');
-        parseLine('EVENT:WET|DIST:' + dist + '|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:20|S2:90');
+        parseLine('SERVO:S1=20|S2=90|S3=90');
+        parseLine('SERVO:S1=90|S2=90|S3=90');
+        parseLine('EVENT:WET|DIST:' + dist + '|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:90|S2:90|S3:150');
       } else if (cat === 'METAL') {
         parseLine('AI:DRY=1|WET=0|CLASS=DRY|VALID=VALID');
-        parseLine('SERVO:S1=160|S2=90');
-        parseLine('SERVO:S1=90|S2=90');
+        parseLine('SERVO:S1=160|S2=90|S3=90');
+        parseLine('SERVO:S1=90|S2=90|S3=90');
         parseLine('METAL:ADC=850|THR=' + state.metalThr + '|CONTACT=1|LATCHED=1');
-        parseLine('EVENT:METAL|DIST:' + dist + '|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150');
+        parseLine('EVENT:METAL|DIST:' + dist + '|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|S3:90');
       } else {
         parseLine('AI:DRY=1|WET=0|CLASS=DRY|VALID=VALID');
-        parseLine('SERVO:S1=160|S2=90');
-        parseLine('SERVO:S1=90|S2=90');
+        parseLine('SERVO:S1=160|S2=90|S3=90');
+        parseLine('SERVO:S1=90|S2=90|S3=90');
         parseLine('METAL:ADC=20|THR=' + state.metalThr + '|CONTACT=0|LATCHED=0');
-        parseLine('EVENT:DRY|DIST:' + dist + '|AI:DRY|VALID:VALID|METAL_ADC:20|METAL:0|S1:90|S2:30');
+        parseLine('EVENT:DRY|DIST:' + dist + '|AI:DRY|VALID:VALID|METAL_ADC:20|METAL:0|S1:90|S2:30|S3:90');
       }
-      setTimeout(() => { parseLine('SERVO:HOME:S1=90|S2=90'); parseLine('STAGE:IDLE'); }, 900);
+      setTimeout(() => { parseLine('SERVO:HOME:S1=90|S2=90|S3=90'); parseLine('STAGE:IDLE'); }, 900);
     }
 
     function simulateError(reason) {
       parseLine('AI:DRY=0|WET=0|CLASS=UNKNOWN|VALID=UNKNOWN');
-      parseLine('EVENT:ERROR|REASON:' + reason + '|DIST:6|AI:UNKNOWN|VALID:UNKNOWN|METAL_ADC:40|METAL:0|S1:90|S2:90');
+      parseLine('EVENT:ERROR|REASON:' + reason + '|DIST:6|AI:UNKNOWN|VALID:UNKNOWN|METAL_ADC:40|METAL:0|S1:90|S2:90|S3:90');
     }
 
     demoBtn.addEventListener('click', () => {
@@ -1218,8 +1260,8 @@ export function generateStandaloneHtml(): string {
 
     function exportCsv() {
       if (!events.length) return;
-      const rows = ['Time,Title,Category,DistanceCm,AiClass,AiValidity,MetalAdc,MetalDetected,S1,S2,Source',
-        ...events.map(e => [e.time, '"' + e.title + '"', e.category, e.dist ?? '', e.ai, e.valid, e.adc ?? '', e.metal ? '1' : '0', e.s1, e.s2, e.source].join(','))
+      const rows = ['Time,Title,Category,DistanceCm,AiClass,AiValidity,MetalAdc,MetalDetected,S1,S2,S3,Source',
+        ...events.map(e => [e.time, '"' + e.title + '"', e.category, e.dist ?? '', e.ai, e.valid, e.adc ?? '', e.metal ? '1' : '0', e.s1, e.s2, e.s3, e.source].join(','))
       ].join('\\n');
       const blob = new Blob([rows], { type: 'text/csv' });
       const url = URL.createObjectURL(blob);
