@@ -39,8 +39,55 @@ class ErrorBoundary extends React.Component<{children: React.ReactNode}, ErrorBo
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <ErrorBoundary>
-    <App />
-  </ErrorBoundary>
-);
+const rootEl = document.getElementById('root');
+
+function renderFatalFallback(message: string) {
+  if (!rootEl) return;
+  const fallbackEl = document.getElementById('root-boot-fallback');
+  if (!fallbackEl && rootEl.childElementCount > 0) return;
+  rootEl.innerHTML = '';
+  const wrapper = document.createElement('div');
+  wrapper.style.cssText =
+    'min-height:100vh;background:#060913;color:#f1f5f9;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,sans-serif;';
+  const card = document.createElement('div');
+  card.style.cssText =
+    'max-width:520px;width:100%;background:#0B1120;border:1px solid rgba(244,63,94,0.4);border-radius:8px;padding:24px;';
+  const title = document.createElement('h1');
+  title.style.cssText = 'margin:0 0 8px 0;font-size:18px;color:#fb7185;';
+  title.textContent = 'Dashboard Load Error';
+  const body = document.createElement('p');
+  body.style.cssText = 'margin:0 0 16px 0;font-size:14px;color:#cbd5e1;word-break:break-word;';
+  body.textContent = message;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = 'Reload Dashboard';
+  btn.style.cssText =
+    'padding:8px 16px;font-size:12px;font-weight:600;background:#38bdf8;color:#020617;border:none;border-radius:6px;cursor:pointer;';
+  btn.onclick = () => window.location.reload();
+  card.appendChild(title);
+  card.appendChild(body);
+  card.appendChild(btn);
+  wrapper.appendChild(card);
+  rootEl.appendChild(wrapper);
+}
+
+window.addEventListener('error', (event) => {
+  if (event.error instanceof Error) {
+    renderFatalFallback(event.error.message);
+  } else if (event.message) {
+    renderFatalFallback(event.message);
+  }
+});
+
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event.reason instanceof Error ? event.reason.message : String(event.reason);
+  renderFatalFallback(reason);
+});
+
+if (rootEl) {
+  createRoot(rootEl).render(
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  );
+}
