@@ -121,7 +121,7 @@ export const SetupGuideView: React.FC = () => {
     {
       issue: 'Only Servo 1 (D9) moves while Servo 2 (D10) and Servo 3 (D8) stay still',
       cause: 'Older firmware energized all 3 servos at once (causing 5V sag/brownout when Servo 1 returned home), or D10/D8 signal wires or external 5V-6V servo power are loose.',
-      fix: 'Upload the latest AutoBin4x_Telemetry.ino (uses sequential single-servo attach/detach so only 1 servo draws current at a time and waits 550 ms for D9 to settle at 90°), then run TEST_S2 and TEST_S3 in the Serial Monitor to verify D10 and D8.',
+      fix: 'Upload the latest AutoBin4x_Telemetry.ino (uses sequential single-servo attach/detach so only 1 servo draws current at a time and waits ~3 s across pass + settle at 90° before turning D10 or D8), then run TEST_S2 and TEST_S3 in the Serial Monitor to verify D10 and D8.',
     },
     {
       issue: 'Arduino resets or disconnects when Servo 1, Servo 2, or Servo 3 moves',
@@ -399,16 +399,17 @@ export const SetupGuideView: React.FC = () => {
             <li>
               <strong>Stage 2 — WitBlox AI Vision (D4/D5):</strong> Waits 250 ms settle, requires 4
               consistent AI samples within 2.5 s. If <strong>WET</strong>, Servo 1 (D9) moves to 20°
-              and returns to 90° Home, then Servo 3 (D8) moves to 150° (Wet) and skips metal
-              detection. If <strong>UNKNOWN</strong> or <strong>CONFLICT</strong>, all servos remain
-              safe at 90° and log an AI Signal Error.
+              for 2 s and returns to 90° Home for 1 s (~3 s total wait), then Servo 3 (D8) moves to
+              150° (Wet) and skips metal detection. If <strong>UNKNOWN</strong> or{' '}
+              <strong>CONFLICT</strong>, all servos remain safe at 90° and log an AI Signal Error.
             </li>
             <li>
               <strong>Stage 3 — Pass, Re-Home & Two-Plate Metal Check (A1, only when DRY):</strong>{' '}
-              Servo 1 (D9) swings to 160° to pass the item onto Stage 2 while D10 & D8 stay Homed at
-              90°, then Servo 1 returns to 90° Home before Servo 2 (D10) moves. A1 is polled with
-              5-sample median filtering (threshold 60); bridging the plates once latches METAL (D10
-              → 150°), otherwise it routes to DRY (D10 → 30°) before homing to 90°.
+              Servo 1 (D9) swings to 160° for 2 s to pass the item onto Stage 2 while D10 & D8 stay
+              Homed at 90°, then Servo 1 returns to 90° Home for 1 s (~3 s wait) before Servo 2
+              (D10) moves. A1 is polled with 5-sample median filtering (threshold 60); bridging the
+              plates once latches METAL (D10 → 150°), otherwise it routes to DRY (D10 → 30°) before
+              homing to 90°.
             </li>
           </ol>
         </div>

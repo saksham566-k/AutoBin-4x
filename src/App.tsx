@@ -321,7 +321,7 @@ export default function App() {
           handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo');
           handleIncomingLine('STAGE:CHECKING_METAL', 'demo');
         }
-      }, 780);
+      }, 2100);
 
       const t2 = window.setTimeout(() => {
         if (category === 'METAL') {
@@ -351,13 +351,13 @@ export default function App() {
             'demo'
           );
         }
-      }, 1300);
+      }, 3100);
 
       const t3 = window.setTimeout(() => {
         handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo');
         handleIncomingLine('STAGE:IDLE', 'demo');
         handleIncomingLine('Ready for next object...', 'demo');
-      }, 2450);
+      }, 4500);
 
       demoTimersRef.current.push(t1, t1b, t2, t3);
     },
@@ -378,7 +378,7 @@ export default function App() {
 
     appendSerialLog(
       'sys',
-      'Demo stream started — simulating WitBlox AI Vision + Two-Plate Metal cycles every 3.5s'
+      'Demo stream started — simulating WitBlox AI Vision + Two-Plate Metal cycles every 5.2s'
     );
     runSimulatedCycle(sequence[idx]);
     idx = (idx + 1) % sequence.length;
@@ -386,7 +386,7 @@ export default function App() {
     const intervalId = window.setInterval(() => {
       runSimulatedCycle(sequence[idx]);
       idx = (idx + 1) % sequence.length;
-    }, 3500);
+    }, 5200);
 
     return () => {
       window.clearInterval(intervalId);

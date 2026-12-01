@@ -71,10 +71,10 @@ const unsigned long AI_SAMPLE_INTERVAL_MS        = 35;    // Interval between AI
 const int AI_REQUIRED_STABLE_SAMPLES             = 4;     // Consecutive matching AI samples required
 const unsigned long AI_CLASSIFICATION_TIMEOUT_MS = 2500;  // Timeout -> UNKNOWN / CONFLICT
 
-const unsigned long S1_PASS_HOLD_MS              = 900;   // Hold Servo 1 at Wet or Dry Pass before homing
-const unsigned long S1_HOME_SETTLE_MS            = 550;   // Wait for Servo 1 to physically reach 90 deg Home
+const unsigned long S1_PASS_HOLD_MS              = 2000;  // Hold Servo 1 at Wet or Dry Pass (~2s) before homing
+const unsigned long S1_HOME_SETTLE_MS            = 1000;  // Wait 1s at 90 deg Home before turning next servo (3s total wait)
 
-const unsigned long METAL_WAIT_MS                = 1200;  // Window to monitor plates at Stage 2 (plus pass/settle time)
+const unsigned long METAL_WAIT_MS                = 1200;  // Extra window to monitor plates at Stage 2
 const unsigned long METAL_DEBOUNCE_MS            = 15;    // Debounce hold to confirm real bridge
 const unsigned long METAL_POST_LATCH_HOLD_MS     = 250;   // Brief settle after metal latch
 const unsigned long MOVE_HOLD_MS                 = 1500;  // Hold active servo in target chute position
