@@ -24,6 +24,7 @@ export const ARDUINO_SKETCH_CODE = `/*
  *    - Servo 2 (Pin D10, Metal/Dry):     30 deg = Dry | 90 deg = Home | 150 deg = Metal
  *    - Servo 3 (Pin D8, Wet Diverter):   90 deg = Home | 150 deg = Wet Side
  *    - Safety interlock: Servo 2 (D10) and Servo 3 (D8) ONLY move when Servo 1 (D9) is at Home (90 deg).
+ *    - Sequential single-servo drive (DETACH_IDLE_SERVOS = true) prevents multi-servo 5V brownouts.
  *    - Power all servos from an external 5V-6V (2A-3A) supply with common GND.
  */
 
@@ -71,9 +72,9 @@ const int AI_REQUIRED_STABLE_SAMPLES             = 4;     // Consecutive matchin
 const unsigned long AI_CLASSIFICATION_TIMEOUT_MS = 2500;  // Timeout -> UNKNOWN / CONFLICT
 
 const unsigned long S1_PASS_HOLD_MS              = 900;   // Hold Servo 1 at Wet or Dry Pass before homing
-const unsigned long S1_HOME_SETTLE_MS            = 350;   // Wait for Servo 1 to reach 90 deg Home
+const unsigned long S1_HOME_SETTLE_MS            = 550;   // Wait for Servo 1 to physically reach 90 deg Home
 
-const unsigned long METAL_WAIT_MS                = 2000;  // Window to monitor plates at Stage 2
+const unsigned long METAL_WAIT_MS                = 1200;  // Window to monitor plates at Stage 2 (plus pass/settle time)
 const unsigned long METAL_DEBOUNCE_MS            = 15;    // Debounce hold to confirm real bridge
 const unsigned long METAL_POST_LATCH_HOLD_MS     = 250;   // Brief settle after metal latch
 const unsigned long MOVE_HOLD_MS                 = 1500;  // Hold active servo in target chute position
@@ -130,6 +131,8 @@ unsigned long lastSampleMs = 0;
 unsigned long lastHeartbeatMs = 0;
 unsigned long lastDemoTickMs = 0;
 
+const bool DETACH_IDLE_SERVOS = true; // Detach servos at Home so only 1 servo draws current at a time
+
 int activeMetalThreshold = METAL_ADC_THRESHOLD;
 int currentS1Angle = S1_HOME;
 int currentS2Angle = S2_HOME;
@@ -137,6 +140,7 @@ int currentS3Angle = S3_HOME;
 int confirmCount = 0;
 int clearCount = 0;
 int activeDistanceCm = -1;
+bool cooldownServosDetached = false;
 
 // AI classification tracking for active cycle
 AiClass lastAiCandidate = AI_CLASS_NONE;
@@ -261,16 +265,60 @@ const char* aiClassValidity(AiClass cls) {
 // ============================================================================
 // 7. SERVO INTERLOCK & TELEMETRY HELPERS
 // ============================================================================
+void driveServo(Servo &srv, int pin, int angle) {
+  srv.write(angle);
+  if (!srv.attached()) {
+    srv.attach(pin);
+  }
+}
+
+void detachIdleServos() {
+  if (!DETACH_IDLE_SERVOS) return;
+  if (wetDryServo.attached() && currentS1Angle == S1_HOME) {
+    wetDryServo.detach();
+  }
+  if (metalServo.attached() && currentS2Angle == S2_HOME) {
+    metalServo.detach();
+  }
+  if (wetAuxServo.attached() && currentS3Angle == S3_HOME) {
+    wetAuxServo.detach();
+  }
+}
+
 void writeServosSafe(int s1Target, int s2Target, int s3Target) {
   // Interlock: Servo 2 (D10) and Servo 3 (D8) can only move away from Home when Servo 1 (D9) is Homed
   int safeS2 = (s1Target == S1_HOME) ? s2Target : S2_HOME;
   int safeS3 = (s1Target == S1_HOME) ? s3Target : S3_HOME;
+
+  int prevS1 = currentS1Angle;
+  int prevS2 = currentS2Angle;
+  int prevS3 = currentS3Angle;
+
   currentS1Angle = s1Target;
   currentS2Angle = safeS2;
   currentS3Angle = safeS3;
-  wetDryServo.write(currentS1Angle);
-  metalServo.write(currentS2Angle);
-  wetAuxServo.write(currentS3Angle);
+
+  if (DETACH_IDLE_SERVOS) {
+    if (currentS1Angle == S1_HOME && prevS1 == S1_HOME && wetDryServo.attached()) {
+      wetDryServo.detach();
+    }
+    if (currentS2Angle == S2_HOME && prevS2 == S2_HOME && metalServo.attached()) {
+      metalServo.detach();
+    }
+    if (currentS3Angle == S3_HOME && prevS3 == S3_HOME && wetAuxServo.attached()) {
+      wetAuxServo.detach();
+    }
+  }
+
+  if (currentS1Angle != S1_HOME || prevS1 != S1_HOME || !DETACH_IDLE_SERVOS) {
+    driveServo(wetDryServo, SERVO_WET_DRY_PIN, currentS1Angle);
+  }
+  if (currentS2Angle != S2_HOME || prevS2 != S2_HOME || !DETACH_IDLE_SERVOS) {
+    driveServo(metalServo, SERVO_METAL_PIN, currentS2Angle);
+  }
+  if (currentS3Angle != S3_HOME || prevS3 != S3_HOME || !DETACH_IDLE_SERVOS) {
+    driveServo(wetAuxServo, SERVO_WET_AUX_PIN, currentS3Angle);
+  }
 }
 
 void emitServoPositions() {
@@ -284,6 +332,25 @@ void emitServoPositions() {
 
 void returnServosHome() {
   writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+  Serial.print(F("SERVO:HOME:S1="));
+  Serial.print(S1_HOME);
+  Serial.print(F("|S2="));
+  Serial.print(S2_HOME);
+  Serial.print(F("|S3="));
+  Serial.println(S3_HOME);
+}
+
+void returnAllServosHomeForce() {
+  currentS1Angle = S1_HOME;
+  currentS2Angle = S2_HOME;
+  currentS3Angle = S3_HOME;
+  driveServo(wetDryServo, SERVO_WET_DRY_PIN, S1_HOME);
+  delay(200);
+  driveServo(metalServo, SERVO_METAL_PIN, S2_HOME);
+  delay(200);
+  driveServo(wetAuxServo, SERVO_WET_AUX_PIN, S3_HOME);
+  delay(350);
+  detachIdleServos();
   Serial.print(F("SERVO:HOME:S1="));
   Serial.print(S1_HOME);
   Serial.print(F("|S2="));
@@ -418,6 +485,7 @@ void enterState(SystemState next) {
   currentState = next;
   stateStartMs = millis();
   lastSampleMs = 0;
+  cooldownServosDetached = false;
 }
 
 void actuateAndHold(const char* eventKey, int s1Target, int s2Target, int s3Target, int distCm, const char* aiLabel, const char* validLabel, int metalAdc, bool isMetal, bool isTest) {
@@ -442,7 +510,7 @@ void checkSerialCommands() {
   if (upper == "PING") {
     Serial.println(F("ACK:PONG|AUTO_BIN_4X_WITBLOX_A1"));
   } else if (upper == "HOME") {
-    returnServosHome();
+    returnAllServosHomeForce();
     resetCycleData();
     enterState(STATE_IDLE);
   } else if (upper == "READ_SENSORS") {
@@ -463,6 +531,41 @@ void checkSerialCommands() {
     } else {
       Serial.println(F("ERR:INVALID_THRESHOLD_RANGE_10_1000"));
     }
+  } else if (upper == "TEST_S1") {
+    writeServosSafe(S1_WET, S2_HOME, S3_HOME);
+    emitServoPositions();
+    delay(700);
+    writeServosSafe(S1_DRY_PASS, S2_HOME, S3_HOME);
+    emitServoPositions();
+    delay(800);
+    returnServosHome();
+    delay(S1_HOME_SETTLE_MS);
+    detachIdleServos();
+  } else if (upper == "TEST_S2") {
+    if (currentS1Angle != S1_HOME) {
+      writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+      delay(S1_HOME_SETTLE_MS);
+    }
+    writeServosSafe(S1_HOME, S2_DRY, S3_HOME);
+    emitServoPositions();
+    delay(700);
+    writeServosSafe(S1_HOME, S2_METAL, S3_HOME);
+    emitServoPositions();
+    delay(800);
+    returnServosHome();
+    delay(500);
+    detachIdleServos();
+  } else if (upper == "TEST_S3") {
+    if (currentS1Angle != S1_HOME) {
+      writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+      delay(S1_HOME_SETTLE_MS);
+    }
+    writeServosSafe(S1_HOME, S2_HOME, S3_WET);
+    emitServoPositions();
+    delay(900);
+    returnServosHome();
+    delay(500);
+    detachIdleServos();
   } else if (upper == "TEST_WET") {
     writeServosSafe(S1_WET, S2_HOME, S3_HOME);
     emitServoPositions();
@@ -500,7 +603,7 @@ void checkSerialCommands() {
     resetCycleData();
     confirmCount = 0;
     clearCount = 0;
-    returnServosHome();
+    returnAllServosHomeForce();
     enterState(STATE_IDLE);
     Serial.println(F("ACK:RESET"));
   }
@@ -537,11 +640,8 @@ void setup() {
     pinMode(SANITARY_PIN, INPUT_PULLUP);
   }
 
-  wetDryServo.attach(SERVO_WET_DRY_PIN);
-  metalServo.attach(SERVO_METAL_PIN);
-  wetAuxServo.attach(SERVO_WET_AUX_PIN);
-  returnServosHome();
-  delay(400);
+  returnAllServosHomeForce();
+  delay(150);
 
   Serial.print(F("INFO:BOOT|AI_DRY_PIN=D"));
   Serial.print(AI_DRY_PIN);
@@ -712,6 +812,7 @@ void loop() {
     case STATE_HOME_MAIN_BEFORE_S2: {
       sampleAndLatchMetal(now, false);
       if (now - stateStartMs >= S1_HOME_SETTLE_MS) {
+        detachIdleServos();
         Serial.println(F("STAGE:CHECKING_METAL"));
         enterState(STATE_CHECK_METAL);
       }
@@ -745,6 +846,10 @@ void loop() {
     }
 
     case STATE_COOLDOWN: {
+      if (!cooldownServosDetached && (now - stateStartMs >= 500)) {
+        detachIdleServos();
+        cooldownServosDetached = true;
+      }
       if (now - stateStartMs >= COOLDOWN_MS) {
         clearCount = 0;
         enterState(STATE_WAIT_CLEAR);
@@ -1205,22 +1310,26 @@ export function generateStandaloneHtml(): string {
       if (cat === 'WET') {
         parseLine('AI:DRY=0|WET=1|CLASS=WET|VALID=VALID');
         parseLine('SERVO:S1=20|S2=90|S3=90');
-        parseLine('SERVO:S1=90|S2=90|S3=90');
-        parseLine('EVENT:WET|DIST:' + dist + '|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:90|S2:90|S3:150');
+        setTimeout(() => parseLine('SERVO:S1=90|S2=90|S3=90'), 500);
+        setTimeout(() => parseLine('EVENT:WET|DIST:' + dist + '|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:90|S2:90|S3:150'), 950);
       } else if (cat === 'METAL') {
         parseLine('AI:DRY=1|WET=0|CLASS=DRY|VALID=VALID');
         parseLine('SERVO:S1=160|S2=90|S3=90');
-        parseLine('SERVO:S1=90|S2=90|S3=90');
-        parseLine('METAL:ADC=850|THR=' + state.metalThr + '|CONTACT=1|LATCHED=1');
-        parseLine('EVENT:METAL|DIST:' + dist + '|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|S3:90');
+        setTimeout(() => parseLine('SERVO:S1=90|S2=90|S3=90'), 500);
+        setTimeout(() => {
+          parseLine('METAL:ADC=850|THR=' + state.metalThr + '|CONTACT=1|LATCHED=1');
+          parseLine('EVENT:METAL|DIST:' + dist + '|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|S3:90');
+        }, 950);
       } else {
         parseLine('AI:DRY=1|WET=0|CLASS=DRY|VALID=VALID');
         parseLine('SERVO:S1=160|S2=90|S3=90');
-        parseLine('SERVO:S1=90|S2=90|S3=90');
-        parseLine('METAL:ADC=20|THR=' + state.metalThr + '|CONTACT=0|LATCHED=0');
-        parseLine('EVENT:DRY|DIST:' + dist + '|AI:DRY|VALID:VALID|METAL_ADC:20|METAL:0|S1:90|S2:30|S3:90');
+        setTimeout(() => parseLine('SERVO:S1=90|S2=90|S3=90'), 500);
+        setTimeout(() => {
+          parseLine('METAL:ADC=20|THR=' + state.metalThr + '|CONTACT=0|LATCHED=0');
+          parseLine('EVENT:DRY|DIST:' + dist + '|AI:DRY|VALID:VALID|METAL_ADC:20|METAL:0|S1:90|S2:30|S3:90');
+        }, 950);
       }
-      setTimeout(() => { parseLine('SERVO:HOME:S1=90|S2=90|S3=90'); parseLine('STAGE:IDLE'); }, 900);
+      setTimeout(() => { parseLine('SERVO:HOME:S1=90|S2=90|S3=90'); parseLine('STAGE:IDLE'); }, 2200);
     }
 
     function simulateError(reason) {

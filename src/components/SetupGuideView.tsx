@@ -119,9 +119,14 @@ export const SetupGuideView: React.FC = () => {
       fix: 'Firmware filters out 0–3 cm noise via MIN_DISTANCE_CM = 4 and requires 3 consecutive valid pings in 4–12 cm. Keep chute walls clear of the sensor beam.',
     },
     {
-      issue: 'Arduino resets or disconnects when Servo 1 or Servo 2 moves',
+      issue: 'Only Servo 1 (D9) moves while Servo 2 (D10) and Servo 3 (D8) stay still',
+      cause: 'Older firmware energized all 3 servos at once (causing 5V sag/brownout when Servo 1 returned home), or D10/D8 signal wires or external 5V-6V servo power are loose.',
+      fix: 'Upload the latest AutoBin4x_Telemetry.ino (uses sequential single-servo attach/detach so only 1 servo draws current at a time and waits 550 ms for D9 to settle at 90°), then run TEST_S2 and TEST_S3 in the Serial Monitor to verify D10 and D8.',
+    },
+    {
+      issue: 'Arduino resets or disconnects when Servo 1, Servo 2, or Servo 3 moves',
       cause: 'Servos are drawing high stall current from Arduino 5V / USB instead of an external supply.',
-      fix: 'Power both servos exclusively from an external 5V–6V (2A–3A) adapter/battery pack with common GND tied to Arduino GND.',
+      fix: 'Power all 3 servos exclusively from an external 5V–6V (2A–3A) adapter/battery pack with common GND tied to Arduino GND.',
     },
     {
       issue: '"Failed to open serial port" in Chrome / Edge',

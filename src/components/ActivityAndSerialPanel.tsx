@@ -252,7 +252,17 @@ export const ActivityAndSerialPanel: React.FC<ActivityAndSerialPanelProps> = ({
 
         {/* Quick TX Commands */}
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          {['PING', 'READ_SENSORS', 'TEST_METAL', 'TEST_DRY', 'TEST_WET', 'HOME'].map((cmd) => (
+          {[
+            'PING',
+            'READ_SENSORS',
+            'TEST_S1',
+            'TEST_S2',
+            'TEST_S3',
+            'TEST_METAL',
+            'TEST_DRY',
+            'TEST_WET',
+            'HOME',
+          ].map((cmd) => (
             <button
               key={cmd}
               type="button"

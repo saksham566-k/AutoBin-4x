@@ -285,6 +285,9 @@ export default function App() {
 
   const runSimulatedCycle = useCallback(
     (category: WasteCategory) => {
+      demoTimersRef.current.forEach((id) => window.clearTimeout(id));
+      demoTimersRef.current = [];
+
       const dist = 5 + Math.floor(Math.random() * 5);
       const thr = snapshotRef.current.metalThreshold;
       const meta = CATEGORY_META[category];
@@ -570,27 +573,71 @@ export default function App() {
         if (!Number.isNaN(val) && val >= 10 && val <= 1000) {
           handleIncomingLine(`ACK:THRESHOLD=${val}`, 'demo');
         }
-      } else if (upper === 'TEST_METAL') {
-        handleIncomingLine('SERVO:S1=160|S2=90|S3=90', 'demo');
-        handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo');
-        handleIncomingLine(
-          'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|S3:90|SOURCE:TEST',
-          'demo'
-        );
-      } else if (upper === 'TEST_DRY') {
-        handleIncomingLine('SERVO:S1=160|S2=90|S3=90', 'demo');
-        handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo');
-        handleIncomingLine(
-          'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:20|METAL:0|S1:90|S2:30|S3:90|SOURCE:TEST',
-          'demo'
-        );
-      } else if (upper === 'TEST_WET') {
+      } else if (upper === 'TEST_S1') {
+        demoTimersRef.current.forEach((id) => window.clearTimeout(id));
+        demoTimersRef.current = [];
         handleIncomingLine('SERVO:S1=20|S2=90|S3=90', 'demo');
-        handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo');
-        handleIncomingLine(
-          'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:90|S2:90|S3:150|SOURCE:TEST',
-          'demo'
+        const a = window.setTimeout(() => handleIncomingLine('SERVO:S1=160|S2=90|S3=90', 'demo'), 550);
+        const b = window.setTimeout(() => handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo'), 1150);
+        demoTimersRef.current.push(a, b);
+      } else if (upper === 'TEST_S2') {
+        demoTimersRef.current.forEach((id) => window.clearTimeout(id));
+        demoTimersRef.current = [];
+        handleIncomingLine('SERVO:S1=90|S2=30|S3=90', 'demo');
+        const a = window.setTimeout(() => handleIncomingLine('SERVO:S1=90|S2=150|S3=90', 'demo'), 550);
+        const b = window.setTimeout(() => handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo'), 1150);
+        demoTimersRef.current.push(a, b);
+      } else if (upper === 'TEST_S3') {
+        demoTimersRef.current.forEach((id) => window.clearTimeout(id));
+        demoTimersRef.current = [];
+        handleIncomingLine('SERVO:S1=90|S2=90|S3=150', 'demo');
+        const a = window.setTimeout(() => handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo'), 750);
+        demoTimersRef.current.push(a);
+      } else if (upper === 'TEST_METAL') {
+        demoTimersRef.current.forEach((id) => window.clearTimeout(id));
+        demoTimersRef.current = [];
+        handleIncomingLine('SERVO:S1=160|S2=90|S3=90', 'demo');
+        const a = window.setTimeout(() => handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo'), 550);
+        const b = window.setTimeout(
+          () =>
+            handleIncomingLine(
+              'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|S3:90|SOURCE:TEST',
+              'demo'
+            ),
+          1050
         );
+        const c = window.setTimeout(() => handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo'), 2100);
+        demoTimersRef.current.push(a, b, c);
+      } else if (upper === 'TEST_DRY') {
+        demoTimersRef.current.forEach((id) => window.clearTimeout(id));
+        demoTimersRef.current = [];
+        handleIncomingLine('SERVO:S1=160|S2=90|S3=90', 'demo');
+        const a = window.setTimeout(() => handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo'), 550);
+        const b = window.setTimeout(
+          () =>
+            handleIncomingLine(
+              'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:20|METAL:0|S1:90|S2:30|S3:90|SOURCE:TEST',
+              'demo'
+            ),
+          1050
+        );
+        const c = window.setTimeout(() => handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo'), 2100);
+        demoTimersRef.current.push(a, b, c);
+      } else if (upper === 'TEST_WET') {
+        demoTimersRef.current.forEach((id) => window.clearTimeout(id));
+        demoTimersRef.current = [];
+        handleIncomingLine('SERVO:S1=20|S2=90|S3=90', 'demo');
+        const a = window.setTimeout(() => handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo'), 550);
+        const b = window.setTimeout(
+          () =>
+            handleIncomingLine(
+              'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:90|S2:90|S3:150|SOURCE:TEST',
+              'demo'
+            ),
+          1050
+        );
+        const c = window.setTimeout(() => handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo'), 2100);
+        demoTimersRef.current.push(a, b, c);
       } else if (upper === 'TEST_SANITARY') {
         handleIncomingLine(
           'EVENT:SANITARY|DIST:6|AI:NONE|VALID:VALID|METAL_ADC:18|METAL:0|S1:55|S2:90|S3:90|SOURCE:TEST',
