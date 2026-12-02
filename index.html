@@ -79,7 +79,11 @@
         window.addEventListener('error', function (ev) {
           var msg = (ev && ev.error && ev.error.message) || (ev && ev.message) || '';
           if (!msg && ev && ev.target && ev.target.tagName === 'SCRIPT') {
-            msg = 'Failed to load script: ' + (ev.target.src || 'unknown');
+            var src = ev.target.src || 'unknown';
+            msg = 'Failed to load script: ' + src;
+            if (src.indexOf('/src/main.tsx') !== -1 && window.location.hostname.indexOf('github.io') !== -1) {
+              msg += '\n\nGitHub Pages is serving the unbuilt source index.html from your branch instead of the compiled Vite dist/ build. In GitHub, go to Settings -> Pages -> Build and deployment -> Source, select "GitHub Actions", and re-run the Deploy workflow.';
+            }
           }
           if (msg) {
             bootErrors.push(msg);

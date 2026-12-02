@@ -20,9 +20,9 @@ Real-time **Web Serial API** monitoring dashboard and state-machine **Arduino Un
 | WitBlox AI Vision `DRY` Output | `D4` | Verify Blox voltage/polarity compatibility before wiring |
 | WitBlox AI Vision `WET` Output | `D5` | Verify Blox voltage/polarity compatibility before wiring |
 | Two-Plate Metal Sensor | `A1` | `5V → 1 kΩ → Plate A`, `Plate B → A1`, `10 kΩ` pull-down `A1 → GND` (default threshold `60`) |
-| HC-SR04 `TRIG` / `ECHO` | `D6` / `D7` | 3-ping median filter, triggers in `4–12 cm` (3 confirmations) |
-| Servo 1 (Main Wet / Dry) | `D9` | `20°` Wet · `90°` Home · `160°` Dry Pass |
-| Servo 2 (Dry / Metal) | `D10` | `30°` Dry · `90°` Home · `150°` Metal (moves only when `D9` is at `90°`) |
+| HC-SR04 `TRIG` / `ECHO` | `D6` / `D7` | 3-ping median filter, triggers in `4–12 cm` (3 confirmations + 6s delay) |
+| Servo 1 (Main Wet / Dry) | `D9` | `30°` Wet · `90°` Home · `140°` Dry Pass |
+| Servo 2 (Dry / Metal) | `D10` | `40°` Dry · `90°` Home · `140°` Metal (moves only when `D9` is at `90°`) |
 | Servo 3 (Wet Diverter) | `D8` | `90°` Home · `150°` Wet (moves on WET after `D9` returns to `90°`) |
 | Optional Sanitary Input | `D11` | Disabled by default (`ENABLE_4WAY_SANITARY = false`) |
 | Servo Power (`VCC` / `GND`) | External `5V–6V (2A–3A)` | Never power servos from Arduino `5V` or WitBlox pins; tie common `GND` |
