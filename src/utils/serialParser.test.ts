@@ -20,9 +20,9 @@ function runTests() {
     'ARDUINO_SKETCH_CODE must match AutoBin4x_Telemetry.ino identically'
   );
 
-  // 2. Verify WET event parsing (Servo 1 Homed to 90° before Servo 3 on D11 moves to 150°)
+  // 2. Verify WET event parsing (Servo 1 moves to 30° while Servo 2 stays Homed at 90°)
   const wetEv = parseSerialLine(
-    'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:90|S2:90|S3:150'
+    'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:30|S2:90'
   );
   assert.equal(wetEv.eventCategory, 'WET');
   assert.equal(wetEv.distanceCm, 6);
@@ -30,33 +30,30 @@ function runTests() {
   assert.equal(wetEv.aiValidity, 'VALID');
   assert.equal(wetEv.metalAdc, 18);
   assert.equal(wetEv.metalLatched, false);
-  assert.equal(wetEv.servo1Angle, 90);
+  assert.equal(wetEv.servo1Angle, 30);
   assert.equal(wetEv.servo2Angle, 90);
-  assert.equal(wetEv.servo3Angle, 150);
   assert.equal(wetEv.isTestSource, undefined);
 
-  // 3. Verify DRY event parsing (Servo 1 Homed to 90° before Servo 2 on D10 moves to 30°)
+  // 3. Verify DRY event parsing (Servo 1 Homed to 90° before Servo 2 on D10 moves to 40°)
   const dryEv = parseSerialLine(
-    'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:22|METAL:0|S1:90|S2:30|S3:90'
+    'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:22|METAL:0|S1:90|S2:40'
   );
   assert.equal(dryEv.eventCategory, 'DRY');
   assert.equal(dryEv.aiClassification, 'DRY');
   assert.equal(dryEv.servo1Angle, 90);
-  assert.equal(dryEv.servo2Angle, 30);
-  assert.equal(dryEv.servo3Angle, 90);
+  assert.equal(dryEv.servo2Angle, 40);
   assert.equal(dryEv.metalLatched, false);
 
-  // 4. Verify METAL event parsing (Servo 1 Homed to 90° before Servo 2 on D10 moves to 150°)
+  // 4. Verify METAL event parsing (Servo 1 Homed to 90° before Servo 2 on D10 moves to 140°)
   const metalEv = parseSerialLine(
-    'EVENT:METAL|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|S3:90'
+    'EVENT:METAL|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:140'
   );
   assert.equal(metalEv.eventCategory, 'METAL');
   assert.equal(metalEv.aiClassification, 'DRY');
   assert.equal(metalEv.metalAdc, 850);
   assert.equal(metalEv.metalLatched, true);
   assert.equal(metalEv.servo1Angle, 90);
-  assert.equal(metalEv.servo2Angle, 150);
-  assert.equal(metalEv.servo3Angle, 90);
+  assert.equal(metalEv.servo2Angle, 140);
 
   // 5. Verify UNKNOWN and CONFLICT AI error events (must NOT classify as DRY)
   const unknownEv = parseSerialLine(
@@ -115,7 +112,7 @@ function runTests() {
 
   // 9. Verify TEST command SOURCE:TEST separation
   const testLine = parseSerialLine(
-    'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|S3:90|SOURCE:TEST'
+    'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:140|SOURCE:TEST'
   );
   assert.equal(testLine.eventCategory, 'METAL');
   assert.equal(testLine.isTestSource, true);
@@ -135,22 +132,17 @@ function runTests() {
   const s2Ack = parseSerialLine('ACK:S2_ANGLES=35,95,145');
   assert.deepEqual(s2Ack.configPatch, { s2Dry: 35, s2Home: 95, s2Metal: 145 });
 
-  const s3Ack = parseSerialLine('ACK:S3_ANGLES=85,155');
-  assert.deepEqual(s3Ack.configPatch, { s3Home: 85, s3Wet: 155 });
-
-  const cfgLine = parseSerialLine('CFG:DIST=4,12|S1=20,90,160,55|S2=30,90,150|S3=90,150');
+  const cfgLine = parseSerialLine('CFG:DIST=4,12|S1=30,90,140,55|S2=40,90,140');
   assert.deepEqual(cfgLine.configPatch, {
     minDistanceCm: 4,
     maxDistanceCm: 12,
-    s1Wet: 20,
+    s1Wet: 30,
     s1Home: 90,
-    s1DryPass: 160,
+    s1DryPass: 140,
     s1Sanitary: 55,
-    s2Dry: 30,
+    s2Dry: 40,
     s2Home: 90,
-    s2Metal: 150,
-    s3Home: 90,
-    s3Wet: 150,
+    s2Metal: 140,
   });
 
   const bootInfo = parseSerialLine('INFO:BOOT|MODE=WITBLOX_AI_D4_D5_METAL_A1|THR=60');
@@ -179,13 +171,13 @@ function runTests() {
     'Firmware includes 6s delay after ultrasonic trigger'
   );
   assert.ok(
-    inoContent.includes('const int SERVO_WET_AUX_PIN = 11;') &&
+    !inoContent.includes('SERVO_WET_AUX_PIN') &&
+      !inoContent.includes('wetAuxServo') &&
       inoContent.includes('const int S1_WET      = 30;') &&
       inoContent.includes('const int S1_DRY_PASS = 140;') &&
       inoContent.includes('const int S2_DRY      = 40;') &&
-      inoContent.includes('const int S2_METAL    = 140;') &&
-      inoContent.includes('const int S3_WET      = 150;'),
-    'Firmware defaults match S1(30/90/140), S2(40/90/140), S3(90/150 on D11)'
+      inoContent.includes('const int S2_METAL    = 140;'),
+    'Firmware removes Servo 3 and defaults match S1(30/90/140), S2(40/90/140)'
   );
   assert.ok(ssrHtml.includes('value="30"') && ssrHtml.includes('value="140"') && ssrHtml.includes('value="40"'));
 

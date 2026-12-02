@@ -39,7 +39,7 @@ export const SetupGuideView: React.FC = () => {
         { from: 'VCC (Red)', to: 'External 5V–6V (2A–3A) Supply', color: 'text-rose-400' },
         { from: 'GND (Brown/Black)', to: 'External Supply GND + Arduino GND', color: 'text-slate-400' },
       ],
-      note: '30° = Wet · 90° = Home · 140° = Dry Pass. Always returns to 90° Home before Servo 2 (D10) or Servo 3 (D11) moves.',
+      note: '30° = Wet · 90° = Home · 140° = Dry Pass. Always returns to 90° Home before Servo 2 (D10) moves.',
     },
     {
       module: 'Servo 2 · Stage 2 Dry / Metal Diverter',
@@ -51,18 +51,9 @@ export const SetupGuideView: React.FC = () => {
       note: '40° = Dry Chamber · 90° = Home · 140° = Metal Chamber. Interlocked so D10 moves only when Servo 1 (D9) is at 90° Home.',
     },
     {
-      module: 'Servo 3 · Wet-Side Diverter (Pin D11)',
-      pins: [
-        { from: 'Signal (Orange/Yellow)', to: 'Digital Pin D11 (PWM)', color: 'text-sky-400' },
-        { from: 'VCC (Red)', to: 'External 5V–6V (2A–3A) Supply', color: 'text-rose-400' },
-        { from: 'GND (Brown/Black)', to: 'External Supply GND + Arduino GND', color: 'text-slate-400' },
-      ],
-      note: '90° = Home · 150° = Wet Side. Moved to PWM pin D11; actuates when WET is detected after Servo 1 (D9) drops to 30° and returns to 90° Home.',
-    },
-    {
       module: 'Optional 4-Way Sanitary Input',
       pins: [
-        { from: 'Signal Switch (Optional)', to: 'Digital Pin D12 (INPUT_PULLUP)', color: 'text-violet-400' },
+        { from: 'Signal Switch (Optional)', to: 'Digital Pin D11 (INPUT_PULLUP)', color: 'text-violet-400' },
         { from: 'Default State', to: 'ENABLE_4WAY_SANITARY = false', color: 'text-slate-400' },
       ],
       note: 'Kept disabled by default so 3-way WET / DRY / METAL sorting works without interference.',
@@ -88,7 +79,7 @@ export const SetupGuideView: React.FC = () => {
     {
       num: '04.',
       title: 'Calibrate Threshold, Angles & Connect via Web Serial',
-      body: 'Power all three servos from an external 5V–6V (2A–3A) supply with common GND (never Arduino 5V or Blox outputs). Upload AutoBin4x_Telemetry.ino, close Arduino IDE Serial Monitor, connect in Chrome/Edge at 9600 baud, and use Live Monitor to calibrate the Metal A1 threshold plus customize servo target/home angles and the ultrasonic trigger distance window.',
+      body: 'Power both servos from an external 5V–6V (2A–3A) supply with common GND (never Arduino 5V or Blox outputs). Upload AutoBin4x_Telemetry.ino, close Arduino IDE Serial Monitor, connect in Chrome/Edge at 9600 baud, and use Live Monitor to calibrate the Metal A1 threshold plus customize servo target/home angles and the ultrasonic trigger distance window.',
     },
   ];
 
@@ -119,14 +110,14 @@ export const SetupGuideView: React.FC = () => {
       fix: 'Firmware filters out 0–3 cm noise via MIN_DISTANCE_CM = 4 and requires 3 consecutive valid pings in 4–12 cm. Keep chute walls clear of the sensor beam.',
     },
     {
-      issue: 'Only Servo 1 (D9) moves while Servo 2 (D10) and Servo 3 (D11) stay still',
-      cause: 'Older firmware energized all 3 servos at once (causing 5V sag/brownout when Servo 1 returned home), Servo 3 was previously on non-PWM D8, or D10/D11 signal wires or external 5V-6V servo power are loose.',
-      fix: 'Move Servo 3 signal wire to PWM pin D11, upload the latest AutoBin4x_Telemetry.ino (uses sequential single-servo attach/detach so only 1 servo draws current at a time), then run TEST_S2 and TEST_S3 in the Serial Monitor to verify D10 and D11.',
+      issue: 'Only Servo 1 (D9) moves while Servo 2 (D10) stays still',
+      cause: 'D10 signal wire or external 5V-6V servo power is loose, or older firmware energized both servos simultaneously causing 5V brownout.',
+      fix: 'Upload the latest AutoBin4x_Telemetry.ino (uses sequential single-servo attach/detach so only 1 servo draws current at a time), verify D10 wiring, and run TEST_S2 in the Serial Monitor.',
     },
     {
-      issue: 'Arduino resets or disconnects when Servo 1, Servo 2, or Servo 3 moves',
+      issue: 'Arduino resets or disconnects when Servo 1 or Servo 2 moves',
       cause: 'Servos are drawing high stall current from Arduino 5V / USB instead of an external supply.',
-      fix: 'Power all 3 servos exclusively from an external 5V–6V (2A–3A) adapter/battery pack with common GND tied to Arduino GND.',
+      fix: 'Power both servos exclusively from an external 5V–6V (2A–3A) adapter/battery pack with common GND tied to Arduino GND.',
     },
     {
       issue: '"Failed to open serial port" in Chrome / Edge',
@@ -173,8 +164,8 @@ export const SetupGuideView: React.FC = () => {
           WitBlox AI Vision drives <code className="font-mono text-xs text-emerald-300">D4</code> (DRY) and{' '}
           <code className="font-mono text-xs text-sky-300">D5</code> (WET), protected metal plates feed{' '}
           <code className="font-mono text-xs text-amber-300">A1</code>, HC-SR04 triggers on{' '}
-          <code className="font-mono text-xs text-sky-300">D6/D7</code>, and three interlocked servos run on{' '}
-          <code className="font-mono text-xs text-sky-300">D9 / D10 / D11</code> via external power.
+          <code className="font-mono text-xs text-sky-300">D6/D7</code>, and two interlocked servos run on{' '}
+          <code className="font-mono text-xs text-sky-300">D9 / D10</code> via external power.
         </p>
 
         {/* Schematic SVG */}
@@ -183,7 +174,7 @@ export const SetupGuideView: React.FC = () => {
             viewBox="0 0 860 365"
             className="w-full min-w-[720px] h-auto"
             role="img"
-            aria-label="Arduino Uno wiring diagram for WitBlox AI Vision D4/D5, Two-Plate Metal A1 with 1k and 10k resistors, HC-SR04 D6/D7, and Servos D9/D10/D11"
+            aria-label="Arduino Uno wiring diagram for WitBlox AI Vision D4/D5, Two-Plate Metal A1 with 1k and 10k resistors, HC-SR04 D6/D7, and Servos D9/D10"
           >
             {/* Arduino Uno Center Block */}
             <rect
@@ -226,8 +217,7 @@ export const SetupGuideView: React.FC = () => {
               { y: 132, label: 'A1 (METAL + 10kΩ)' },
               { y: 160, label: 'GND (PULL-DOWN)' },
               { y: 205, label: 'D9 (SERVO 1 MAIN)' },
-              { y: 232, label: 'D10 (SERVO 2 DRY)' },
-              { y: 258, label: 'D11 (SERVO 3 WET)' },
+              { y: 235, label: 'D10 (SERVO 2 DRY)' },
               { y: 288, label: 'GND (COMMON)' },
             ].map((p) => (
               <g key={p.label}>
@@ -306,35 +296,31 @@ export const SetupGuideView: React.FC = () => {
             <path d="M 539 132 L 635 132" stroke="#FBBF24" strokeWidth="1.75" fill="none" />
             <path d="M 539 160 L 635 160" stroke="#94A3B8" strokeWidth="1.5" strokeDasharray="4 3" fill="none" />
 
-            {/* Right Module 2: Tri-Servos + External Power */}
-            <rect x="635" y="184" width="205" height="162" rx="8" fill="#0B1120" stroke="#334155" />
+            {/* Right Module 2: Dual-Servos + External Power */}
+            <rect x="635" y="184" width="205" height="150" rx="8" fill="#0B1120" stroke="#334155" />
             <text x="649" y="205" className="fill-sky-400 text-[11px] font-bold font-mono">
-              3 INTERLOCKED SERVOS
+              2 INTERLOCKED SERVOS
             </text>
-            <text x="649" y="224" className="fill-slate-200 text-[10px] font-mono">
+            <text x="649" y="226" className="fill-slate-200 text-[10px] font-mono">
               S1 Wet/Dry PWM → D9
             </text>
-            <text x="649" y="242" className="fill-amber-300 text-[10px] font-mono">
+            <text x="649" y="246" className="fill-amber-300 text-[10px] font-mono">
               S2 Metal/Dry PWM → D10
             </text>
-            <text x="649" y="260" className="fill-sky-300 text-[10px] font-mono">
-              S3 Wet Chute PWM → D11
+            <text x="649" y="268" className="fill-rose-400 text-[10px] font-mono">
+              VCC (Both) → Ext 5V–6V (2–3A)
             </text>
-            <text x="649" y="279" className="fill-rose-400 text-[10px] font-mono">
-              VCC (All) → Ext 5V–6V (2–3A)
-            </text>
-            <text x="649" y="297" className="fill-slate-300 text-[10px] font-mono">
+            <text x="649" y="288" className="fill-slate-300 text-[10px] font-mono">
               GND → Ext GND + Uno GND
             </text>
-            <text x="649" y="317" className="fill-slate-400 text-[9px] font-mono">
+            <text x="649" y="309" className="fill-slate-400 text-[9px] font-mono">
               S1: 30° Wet · 140° Dry Pass
             </text>
-            <text x="649" y="331" className="fill-slate-400 text-[9px] font-mono">
-              D10: 40°/140° · D11: 150° (S1=90°)
+            <text x="649" y="323" className="fill-slate-400 text-[9px] font-mono">
+              D10: 40° Dry / 140° Metal (S1=90°)
             </text>
             <path d="M 539 205 L 635 205" stroke="#38BDF8" strokeWidth="1.75" fill="none" />
-            <path d="M 539 232 L 635 232" stroke="#FBBF24" strokeWidth="1.75" fill="none" />
-            <path d="M 539 258 L 635 258" stroke="#38BDF8" strokeWidth="1.75" fill="none" />
+            <path d="M 539 235 L 635 235" stroke="#FBBF24" strokeWidth="1.75" fill="none" />
             <path d="M 539 288 L 635 288" stroke="#94A3B8" strokeWidth="1.5" strokeDasharray="4 3" fill="none" />
           </svg>
         </div>
@@ -398,14 +384,13 @@ export const SetupGuideView: React.FC = () => {
             </li>
             <li>
               <strong>Stage 2 — WitBlox AI Vision (D4/D5):</strong> After the 6 s trigger delay, requires 4
-              consistent AI samples within 2.5 s. If <strong>WET</strong>, Servo 1 (D9) moves to 30°
-              for 2 s and returns to 90° Home for 1 s (~3 s total wait), then Servo 3 (D11) moves to
-              150° (Wet) and skips metal detection. If <strong>UNKNOWN</strong> or{' '}
-              <strong>CONFLICT</strong>, all servos remain safe at 90° and log an AI Signal Error.
+              consistent AI samples within 2.5 s. If <strong>WET</strong>, Servo 1 (D9) moves directly to 30°
+              (Wet) while Servo 2 (D10) stays Homed at 90°, skips metal detection, and returns to 90° Home. If <strong>UNKNOWN</strong> or{' '}
+              <strong>CONFLICT</strong>, both servos remain safe at 90° and log an AI Signal Error.
             </li>
             <li>
               <strong>Stage 3 — Pass, Re-Home & Two-Plate Metal Check (A1, only when DRY):</strong>{' '}
-              Servo 1 (D9) swings to 140° for 2 s to pass the item onto Stage 2 while D10 & D11 stay
+              Servo 1 (D9) swings to 140° for 2 s to pass the item onto Stage 2 while D10 stays
               Homed at 90°, then Servo 1 returns to 90° Home for 1 s (~3 s wait) before Servo 2
               (D10) moves. A1 is polled with 5-sample median filtering (threshold 60); bridging the
               plates once latches METAL (D10 → 140°), otherwise it routes to DRY (D10 → 40°) before

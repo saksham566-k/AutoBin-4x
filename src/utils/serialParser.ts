@@ -15,7 +15,6 @@ export interface ParsedLineResult {
   isTestSource?: boolean;
   servo1Angle?: number;
   servo2Angle?: number;
-  servo3Angle?: number;
   distanceCm?: number;
   aiDryActive?: boolean;
   aiWetActive?: boolean;
@@ -124,8 +123,6 @@ export function parseSerialLine(
               typeof parsed.s1 === 'number' ? parsed.s1 : CATEGORY_META[cat].servo1Target;
             result.servo2Angle =
               typeof parsed.s2 === 'number' ? parsed.s2 : CATEGORY_META[cat].servo2Target;
-            result.servo3Angle =
-              typeof parsed.s3 === 'number' ? parsed.s3 : CATEGORY_META[cat].servo3Target;
             result.metalLatched = cat === 'METAL';
           }
         }
@@ -135,7 +132,6 @@ export function parseSerialLine(
       if (typeof parsed.thr === 'number') result.metalThreshold = parsed.thr;
       if (typeof parsed.s1 === 'number') result.servo1Angle = parsed.s1;
       if (typeof parsed.s2 === 'number') result.servo2Angle = parsed.s2;
-      if (typeof parsed.s3 === 'number') result.servo3Angle = parsed.s3;
       if (typeof parsed.ai === 'string') {
         const cls = normalizeAiClass(parsed.ai);
         if (cls) result.aiClassification = cls;
@@ -170,9 +166,6 @@ export function parseSerialLine(
             }
             if (result.servo2Angle === undefined) {
               result.servo2Angle = CATEGORY_META[cat].servo2Target;
-            }
-            if (result.servo3Angle === undefined) {
-              result.servo3Angle = CATEGORY_META[cat].servo3Target;
             }
           }
         }
@@ -211,9 +204,6 @@ export function parseSerialLine(
       } else if (key === 'S2') {
         const num = Number.parseInt(val, 10);
         if (!Number.isNaN(num)) result.servo2Angle = num;
-      } else if (key === 'S3') {
-        const num = Number.parseInt(val, 10);
-        if (!Number.isNaN(num)) result.servo3Angle = num;
       }
     }
     return result;
@@ -326,17 +316,14 @@ export function parseSerialLine(
   if (upperLine.startsWith('SERVO:')) {
     const s1Match = line.match(/S1[:=](\d+)/i);
     const s2Match = line.match(/S2[:=](\d+)/i);
-    const s3Match = line.match(/S3[:=](\d+)/i);
     if (s1Match) result.servo1Angle = Number.parseInt(s1Match[1], 10);
     if (s2Match) result.servo2Angle = Number.parseInt(s2Match[1], 10);
-    if (s3Match) result.servo3Angle = Number.parseInt(s3Match[1], 10);
 
     if (upperLine.includes('HOME')) {
       const homeAngle = line.match(/HOME[:=](\d+)/i);
       const val = homeAngle ? Number.parseInt(homeAngle[1], 10) : 90;
       if (!s1Match) result.servo1Angle = val;
       if (!s2Match) result.servo2Angle = val;
-      if (!s3Match) result.servo3Angle = val;
       result.stage = 'RETURNING_HOME';
       result.metalLatched = false;
     }
@@ -382,21 +369,11 @@ export function parseSerialLine(
     return result;
   }
 
-  const s3AckMatch = line.match(/ACK:S3_ANGLES\s*=\s*(\d+)\s*,\s*(\d+)/i);
-  if (s3AckMatch) {
-    result.configPatch = {
-      s3Home: Number.parseInt(s3AckMatch[1], 10),
-      s3Wet: Number.parseInt(s3AckMatch[2], 10),
-    };
-    return result;
-  }
-
   if (upperLine.startsWith('CFG:')) {
     const patch: Partial<HardwareConfig> = {};
     const distM = line.match(/DIST\s*=\s*(\d+)\s*,\s*(\d+)/i);
     const s1M = line.match(/S1\s*=\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+))?/i);
     const s2M = line.match(/S2\s*=\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-    const s3M = line.match(/S3\s*=\s*(\d+)\s*,\s*(\d+)/i);
     if (distM) {
       patch.minDistanceCm = Number.parseInt(distM[1], 10);
       patch.maxDistanceCm = Number.parseInt(distM[2], 10);
@@ -411,10 +388,6 @@ export function parseSerialLine(
       patch.s2Dry = Number.parseInt(s2M[1], 10);
       patch.s2Home = Number.parseInt(s2M[2], 10);
       patch.s2Metal = Number.parseInt(s2M[3], 10);
-    }
-    if (s3M) {
-      patch.s3Home = Number.parseInt(s3M[1], 10);
-      patch.s3Wet = Number.parseInt(s3M[2], 10);
     }
     if (Object.keys(patch).length > 0) {
       result.configPatch = patch;
@@ -464,10 +437,6 @@ export function parseSerialLine(
           : Number.isNaN(angle)
           ? CATEGORY_META[cat].servo2Target
           : angle;
-      result.servo3Angle =
-        cat === 'WET'
-          ? CATEGORY_META[cat].servo3Target
-          : 90;
       if (currentSnapshot && result.distanceCm === undefined) {
         result.distanceCm = currentSnapshot.distanceCm ?? undefined;
       }

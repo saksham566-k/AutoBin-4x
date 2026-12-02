@@ -89,13 +89,8 @@ export const ArduinoSketchView: React.FC = () => {
       notes: '40° Dry (Non-Metal) · 90° Home · 140° Metal (moves only when D9 is Homed)',
     },
     {
-      component: 'Servo 3: Wet-Side Diverter',
-      pin: 'D11',
-      notes: '90° Home · 150° Wet Side (PWM D11 · moves on WET after D9 returns to Home)',
-    },
-    {
       component: 'Optional 4-Way Sanitary Input',
-      pin: 'D12',
+      pin: 'D11',
       notes: 'Disabled by default (ENABLE_4WAY_SANITARY = false)',
     },
   ];
@@ -205,9 +200,9 @@ export const ArduinoSketchView: React.FC = () => {
             <div className="mt-4 p-3 bg-[#050811] border border-slate-800 rounded-md text-xs font-mono text-slate-400 space-y-1">
               <div>AI:DRY=1|WET=0|CLASS=DRY|VALID=VALID</div>
               <div>METAL:ADC=850|THR=60|CONTACT=1|LATCHED=1</div>
-              <div>EVENT:METAL|DIST:7|AI:DRY|METAL_ADC:850|S1:90|S2:140|S3:90</div>
-              <div>EVENT:WET|DIST:6|AI:WET|METAL_ADC:18|S1:90|S2:90|S3:150</div>
-              <div>EVENT:ERROR|REASON:AI_UNKNOWN|S1:90|S2:90|S3:90</div>
+              <div>EVENT:METAL|DIST:7|AI:DRY|METAL_ADC:850|S1:90|S2:140</div>
+              <div>EVENT:WET|DIST:6|AI:WET|METAL_ADC:18|S1:30|S2:90</div>
+              <div>EVENT:ERROR|REASON:AI_UNKNOWN|S1:90|S2:90</div>
             </div>
           </div>
 

@@ -249,11 +249,6 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
     { deg: config.s2Metal, label: 'Metal', color: CATEGORY_META.METAL.strokeHex },
   ];
 
-  const servo3Targets: ServoTarget[] = [
-    { deg: config.s3Home, label: 'Home', color: '#94A3B8' },
-    { deg: config.s3Wet, label: 'Wet', color: CATEGORY_META.WET.strokeHex },
-  ];
-
   const servo1Color =
     Math.abs(snapshot.servo1Angle - config.s1Wet) <= 8
       ? CATEGORY_META.WET.strokeHex
@@ -268,11 +263,6 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
       ? CATEGORY_META.DRY.strokeHex
       : Math.abs(snapshot.servo2Angle - config.s2Metal) <= 8
       ? CATEGORY_META.METAL.strokeHex
-      : '#38BDF8';
-
-  const servo3Color =
-    Math.abs(snapshot.servo3Angle - config.s3Wet) <= 8
-      ? CATEGORY_META.WET.strokeHex
       : '#38BDF8';
 
   const distScaleMax = Math.max(30, config.maxDistanceCm + 10);
@@ -345,9 +335,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
     draftConfig.s1Sanitary !== config.s1Sanitary ||
     draftConfig.s2Dry !== config.s2Dry ||
     draftConfig.s2Home !== config.s2Home ||
-    draftConfig.s2Metal !== config.s2Metal ||
-    draftConfig.s3Home !== config.s3Home ||
-    draftConfig.s3Wet !== config.s3Wet;
+    draftConfig.s2Metal !== config.s2Metal;
 
   const isDefaultConfig =
     config.minDistanceCm === DEFAULT_HARDWARE_CONFIG.minDistanceCm &&
@@ -358,9 +346,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
     config.s1Sanitary === DEFAULT_HARDWARE_CONFIG.s1Sanitary &&
     config.s2Dry === DEFAULT_HARDWARE_CONFIG.s2Dry &&
     config.s2Home === DEFAULT_HARDWARE_CONFIG.s2Home &&
-    config.s2Metal === DEFAULT_HARDWARE_CONFIG.s2Metal &&
-    config.s3Home === DEFAULT_HARDWARE_CONFIG.s3Home &&
-    config.s3Wet === DEFAULT_HARDWARE_CONFIG.s3Wet;
+    config.s2Metal === DEFAULT_HARDWARE_CONFIG.s2Metal;
 
   return (
     <motion.div
@@ -373,10 +359,10 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
         <div>
           <h2 className="text-base font-semibold text-white">
-            Tri-Servo & Sensor Telemetry
+            Dual-Servo & Sensor Telemetry
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            HC-SR04 (D6/D7) · WitBlox AI Vision Inputs (D4 DRY / D5 WET) · Two-Plate Metal (A1) · Servos (D9 Main / D10 Dry-Metal / D11 Wet)
+            HC-SR04 (D6/D7) · WitBlox AI Vision Inputs (D4 DRY / D5 WET) · Two-Plate Metal (A1) · Servos (D9 Main / D10 Dry-Metal)
           </p>
         </div>
         <div className="flex items-center gap-5 shrink-0 font-mono tabular-nums">
@@ -392,17 +378,11 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
               {snapshot.servo2Angle}°
             </div>
           </div>
-          <div className="text-right">
-            <div className="text-[11px] text-slate-400">Servo 3 (D11)</div>
-            <div className="text-base font-bold" style={{ color: servo3Color }}>
-              {snapshot.servo3Angle}°
-            </div>
-          </div>
         </div>
       </div>
 
-      {/* Tri-Servo Dials */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* Dual-Servo Dials */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <SingleServoDial
           title="Servo 1 · Main Wet / Dry"
           subtitle="STAGE 1 CHUTE · PIN D9"
@@ -421,14 +401,6 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
             (snapshot.stage === 'CHECKING_METAL' || snapshot.servo2Angle !== config.s2Home) &&
             isSortingOrDetected
           }
-        />
-        <SingleServoDial
-          title="Servo 3 · Wet Side"
-          subtitle="WET CHUTE · PIN D11"
-          angle={snapshot.servo3Angle}
-          targets={servo3Targets}
-          activeColor={servo3Color}
-          pulseActive={snapshot.servo3Angle !== config.s3Home && isSortingOrDetected}
         />
       </div>
 
@@ -748,7 +720,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
           {/* Ultrasonic Trigger Distance Window */}
           <div className="bg-[#060913] border border-slate-800 rounded-lg p-3 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
@@ -883,40 +855,6 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
                   max={180}
                   value={draftConfig.s2Metal}
                   onChange={(e) => updateAngleField('s2Metal', e.target.value)}
-                  className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
-                />
-              </label>
-            </div>
-          </div>
-
-          {/* Servo 3 Angles (Pin D11) */}
-          <div className="bg-[#060913] border border-slate-800 rounded-lg p-3 space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-sky-300">Servo 3 · Wet Side</span>
-              <span className="font-mono text-[11px] text-slate-400">Pin D11</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="text-[11px] text-slate-400 space-y-1">
-                <span>Home (°)</span>
-                <input
-                  aria-label="Servo 3 Home angle"
-                  type="number"
-                  min={0}
-                  max={180}
-                  value={draftConfig.s3Home}
-                  onChange={(e) => updateAngleField('s3Home', e.target.value)}
-                  className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
-                />
-              </label>
-              <label className="text-[11px] text-slate-400 space-y-1">
-                <span>Wet (°)</span>
-                <input
-                  aria-label="Servo 3 Wet angle"
-                  type="number"
-                  min={0}
-                  max={180}
-                  value={draftConfig.s3Wet}
-                  onChange={(e) => updateAngleField('s3Wet', e.target.value)}
                   className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
                 />
               </label>

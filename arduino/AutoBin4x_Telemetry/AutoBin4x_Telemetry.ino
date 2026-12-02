@@ -17,13 +17,12 @@
  *    - Protected circuit: 5V -> 1 kOhm resistor -> Plate A | Plate B -> A1 | 10 kOhm A1 -> GND.
  *    - Default threshold: METAL_ADC_THRESHOLD = 60 (calibrated via dashboard or sketch).
  *    - Uses 5-sample median filtering + debounce + cycle latch (detect once -> METAL).
- * 4. Three-Servo Interlocked Sorting Mechanism:
+ * 4. Two-Servo Interlocked Sorting Mechanism:
  *    - Servo 1 (Pin D9, Main Wet/Dry):   30 deg = Wet | 90 deg = Home | 140 deg = Dry Pass
  *    - Servo 2 (Pin D10, Metal/Dry):     40 deg = Dry | 90 deg = Home | 140 deg = Metal
- *    - Servo 3 (Pin D11, Wet Diverter):  90 deg = Home | 150 deg = Wet Side
- *    - Safety interlock: Servo 2 (D10) and Servo 3 (D11) ONLY move when Servo 1 (D9) is at Home (90 deg).
+ *    - Safety interlock: Servo 2 (D10) ONLY moves when Servo 1 (D9) is at Home (90 deg).
  *    - Sequential single-servo drive (DETACH_IDLE_SERVOS = true) prevents multi-servo 5V brownouts.
- *    - Power all servos from an external 5V-6V (2A-3A) supply with common GND.
+ *    - Power both servos from an external 5V-6V (2A-3A) supply with common GND.
  */
 
 #include <Servo.h>
@@ -37,8 +36,7 @@ const int TRIG_PIN          = 6;   // HC-SR04 Trig
 const int ECHO_PIN          = 7;   // HC-SR04 Echo
 const int SERVO_WET_DRY_PIN = 9;   // Servo 1: Main Wet / Dry Pass diverter (PWM D9)
 const int SERVO_METAL_PIN   = 10;  // Servo 2: Stage 2 Dry / Metal diverter (PWM D10)
-const int SERVO_WET_AUX_PIN = 11;  // Servo 3: Wet-side diverter (moved to PWM D11 for reliable drive)
-const int SANITARY_PIN      = 12;  // Optional 4th chamber input (disabled by default)
+const int SANITARY_PIN      = 11;  // Optional 4th chamber input (disabled by default)
 const int METAL_ANALOG_PIN  = A1;  // Two-plate metal contact sensing input
 
 // Optional 4th chamber switch (kept off by default so it never interferes with 3-way flow)
@@ -91,9 +89,6 @@ const int S2_HOME     = 90;
 const int S2_DRY      = 40;   // Servo 2 (D10) Dry side
 const int S2_METAL    = 140;  // Servo 2 (D10) Metal side
 
-const int S3_HOME     = 90;
-const int S3_WET      = 150;  // Servo 3 (D11) Wet side throw (change to 30 if mirrored)
-
 // ============================================================================
 // 5. STATE MACHINE & RUNTIME VARIABLES
 // ============================================================================
@@ -101,8 +96,6 @@ enum SystemState {
   STATE_IDLE,
   STATE_SETTLE_AI,
   STATE_CHECK_AI,
-  STATE_PASS_WET,
-  STATE_HOME_MAIN_BEFORE_WET,
   STATE_PASS_TO_STAGE2,
   STATE_HOME_MAIN_BEFORE_S2,
   STATE_CHECK_METAL,
@@ -121,7 +114,6 @@ enum AiClass {
 
 Servo wetDryServo;
 Servo metalServo;
-Servo wetAuxServo;
 
 SystemState currentState = STATE_IDLE;
 unsigned long stateStartMs = 0;
@@ -144,12 +136,8 @@ int activeS2Home = S2_HOME;
 int activeS2Dry = S2_DRY;
 int activeS2Metal = S2_METAL;
 
-int activeS3Home = S3_HOME;
-int activeS3Wet = S3_WET;
-
 int currentS1Angle = S1_HOME;
 int currentS2Angle = S2_HOME;
-int currentS3Angle = S3_HOME;
 int confirmCount = 0;
 int clearCount = 0;
 int activeDistanceCm = -1;
@@ -293,23 +281,17 @@ void detachIdleServos() {
   if (metalServo.attached() && currentS2Angle == activeS2Home) {
     metalServo.detach();
   }
-  if (wetAuxServo.attached() && currentS3Angle == activeS3Home) {
-    wetAuxServo.detach();
-  }
 }
 
-void writeServosSafe(int s1Target, int s2Target, int s3Target) {
-  // Interlock: Servo 2 (D10) and Servo 3 (D11) can only move away from Home when Servo 1 (D9) is Homed
+void writeServosSafe(int s1Target, int s2Target) {
+  // Interlock: Servo 2 (D10) can only move away from Home when Servo 1 (D9) is Homed
   int safeS2 = (s1Target == activeS1Home) ? s2Target : activeS2Home;
-  int safeS3 = (s1Target == activeS1Home) ? s3Target : activeS3Home;
 
   int prevS1 = currentS1Angle;
   int prevS2 = currentS2Angle;
-  int prevS3 = currentS3Angle;
 
   currentS1Angle = s1Target;
   currentS2Angle = safeS2;
-  currentS3Angle = safeS3;
 
   bool detachedAny = false;
   if (DETACH_IDLE_SERVOS) {
@@ -319,10 +301,6 @@ void writeServosSafe(int s1Target, int s2Target, int s3Target) {
     }
     if (currentS2Angle == activeS2Home && prevS2 == activeS2Home && metalServo.attached()) {
       metalServo.detach();
-      detachedAny = true;
-    }
-    if (currentS3Angle == activeS3Home && prevS3 == activeS3Home && wetAuxServo.attached()) {
-      wetAuxServo.detach();
       detachedAny = true;
     }
   }
@@ -336,47 +314,35 @@ void writeServosSafe(int s1Target, int s2Target, int s3Target) {
   if (currentS2Angle != activeS2Home || prevS2 != activeS2Home || !DETACH_IDLE_SERVOS) {
     driveServo(metalServo, SERVO_METAL_PIN, currentS2Angle);
   }
-  if (currentS3Angle != activeS3Home || prevS3 != activeS3Home || !DETACH_IDLE_SERVOS) {
-    driveServo(wetAuxServo, SERVO_WET_AUX_PIN, currentS3Angle);
-  }
 }
 
 void emitServoPositions() {
   Serial.print(F("SERVO:S1="));
   Serial.print(currentS1Angle);
   Serial.print(F("|S2="));
-  Serial.print(currentS2Angle);
-  Serial.print(F("|S3="));
-  Serial.println(currentS3Angle);
+  Serial.println(currentS2Angle);
 }
 
 void returnServosHome() {
-  writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
+  writeServosSafe(activeS1Home, activeS2Home);
   Serial.print(F("SERVO:HOME:S1="));
   Serial.print(activeS1Home);
   Serial.print(F("|S2="));
-  Serial.print(activeS2Home);
-  Serial.print(F("|S3="));
-  Serial.println(activeS3Home);
+  Serial.println(activeS2Home);
 }
 
 void returnAllServosHomeForce() {
   currentS1Angle = activeS1Home;
   currentS2Angle = activeS2Home;
-  currentS3Angle = activeS3Home;
   driveServo(wetDryServo, SERVO_WET_DRY_PIN, activeS1Home);
   delay(200);
   driveServo(metalServo, SERVO_METAL_PIN, activeS2Home);
-  delay(200);
-  driveServo(wetAuxServo, SERVO_WET_AUX_PIN, activeS3Home);
   delay(350);
   detachIdleServos();
   Serial.print(F("SERVO:HOME:S1="));
   Serial.print(activeS1Home);
   Serial.print(F("|S2="));
-  Serial.print(activeS2Home);
-  Serial.print(F("|S3="));
-  Serial.println(activeS3Home);
+  Serial.println(activeS2Home);
 }
 
 void emitAiTelemetry(bool dryActive, bool wetActive, AiClass cls) {
@@ -453,7 +419,6 @@ void emitSortEvent(
   const char* eventKey,
   int s1Target,
   int s2Target,
-  int s3Target,
   int distCm,
   const char* aiLabel,
   const char* validLabel,
@@ -482,8 +447,6 @@ void emitSortEvent(
   Serial.print(s1Target);
   Serial.print(F("|S2:"));
   Serial.print(s2Target);
-  Serial.print(F("|S3:"));
-  Serial.print(s3Target);
   if (isTestCommand) {
     Serial.print(F("|SOURCE:TEST"));
   }
@@ -508,9 +471,9 @@ void enterState(SystemState next) {
   cooldownServosDetached = false;
 }
 
-void actuateAndHold(const char* eventKey, int s1Target, int s2Target, int s3Target, int distCm, const char* aiLabel, const char* validLabel, int metalAdc, bool isMetal, bool isTest) {
-  writeServosSafe(s1Target, s2Target, s3Target);
-  emitSortEvent(eventKey, currentS1Angle, currentS2Angle, currentS3Angle, distCm, aiLabel, validLabel, metalAdc, isMetal, isTest, nullptr);
+void actuateAndHold(const char* eventKey, int s1Target, int s2Target, int distCm, const char* aiLabel, const char* validLabel, int metalAdc, bool isMetal, bool isTest) {
+  writeServosSafe(s1Target, s2Target);
+  emitSortEvent(eventKey, currentS1Angle, currentS2Angle, distCm, aiLabel, validLabel, metalAdc, isMetal, isTest, nullptr);
   enterState(STATE_HOLD_SORT);
 }
 
@@ -535,11 +498,7 @@ void emitConfigTelemetry() {
   Serial.print(',');
   Serial.print(activeS2Home);
   Serial.print(',');
-  Serial.print(activeS2Metal);
-  Serial.print(F("|S3="));
-  Serial.print(activeS3Home);
-  Serial.print(',');
-  Serial.println(activeS3Wet);
+  Serial.println(activeS2Metal);
 }
 
 bool parseCsvInts(const String &csv, int *out, int expectedCount) {
@@ -654,26 +613,11 @@ void checkSerialCommands() {
     } else {
       Serial.println(F("ERR:INVALID_S2_ANGLES"));
     }
-  } else if (upper.startsWith("SET_S3_ANGLES:")) {
-    int vals[2];
-    if (parseCsvInts(cmd.substring(14), vals, 2)) {
-      activeS3Home = constrain(vals[0], 0, 180);
-      activeS3Wet = constrain(vals[1], 0, 180);
-      if (currentState == STATE_IDLE) {
-        returnAllServosHomeForce();
-      }
-      Serial.print(F("ACK:S3_ANGLES="));
-      Serial.print(activeS3Home);
-      Serial.print(',');
-      Serial.println(activeS3Wet);
-    } else {
-      Serial.println(F("ERR:INVALID_S3_ANGLES"));
-    }
   } else if (upper == "TEST_S1") {
-    writeServosSafe(activeS1Wet, activeS2Home, activeS3Home);
+    writeServosSafe(activeS1Wet, activeS2Home);
     emitServoPositions();
     delay(700);
-    writeServosSafe(activeS1DryPass, activeS2Home, activeS3Home);
+    writeServosSafe(activeS1DryPass, activeS2Home);
     emitServoPositions();
     delay(800);
     returnServosHome();
@@ -681,59 +625,38 @@ void checkSerialCommands() {
     detachIdleServos();
   } else if (upper == "TEST_S2") {
     if (currentS1Angle != activeS1Home) {
-      writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
+      writeServosSafe(activeS1Home, activeS2Home);
       delay(S1_HOME_SETTLE_MS);
     }
-    writeServosSafe(activeS1Home, activeS2Dry, activeS3Home);
+    writeServosSafe(activeS1Home, activeS2Dry);
     emitServoPositions();
     delay(700);
-    writeServosSafe(activeS1Home, activeS2Metal, activeS3Home);
+    writeServosSafe(activeS1Home, activeS2Metal);
     emitServoPositions();
     delay(800);
     returnServosHome();
     delay(500);
     detachIdleServos();
-  } else if (upper == "TEST_S3") {
-    if (currentS1Angle != activeS1Home) {
-      writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
-      delay(S1_HOME_SETTLE_MS);
-    }
-    detachIdleServos();
-    delay(25);
-    writeServosSafe(activeS1Home, activeS2Home, activeS3Wet);
-    emitServoPositions();
-    delay(1100);
-    returnServosHome();
-    delay(750);
-    detachIdleServos();
   } else if (upper == "TEST_WET") {
-    writeServosSafe(activeS1Wet, activeS2Home, activeS3Home);
-    emitServoPositions();
-    delay(S1_PASS_HOLD_MS);
-    writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
-    emitServoPositions();
-    delay(S1_HOME_SETTLE_MS);
-    detachIdleServos();
-    delay(25);
-    actuateAndHold("WET", activeS1Home, activeS2Home, activeS3Wet, 6, "WET", "VALID", readFilteredMetalAdc(), false, true);
+    actuateAndHold("WET", activeS1Wet, activeS2Home, 6, "WET", "VALID", readFilteredMetalAdc(), false, true);
   } else if (upper == "TEST_DRY") {
-    writeServosSafe(activeS1DryPass, activeS2Home, activeS3Home);
+    writeServosSafe(activeS1DryPass, activeS2Home);
     emitServoPositions();
     delay(S1_PASS_HOLD_MS);
-    writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
+    writeServosSafe(activeS1Home, activeS2Home);
     emitServoPositions();
     delay(S1_HOME_SETTLE_MS);
-    actuateAndHold("DRY", activeS1Home, activeS2Dry, activeS3Home, 7, "DRY", "VALID", 20, false, true);
+    actuateAndHold("DRY", activeS1Home, activeS2Dry, 7, "DRY", "VALID", 20, false, true);
   } else if (upper == "TEST_METAL") {
-    writeServosSafe(activeS1DryPass, activeS2Home, activeS3Home);
+    writeServosSafe(activeS1DryPass, activeS2Home);
     emitServoPositions();
     delay(S1_PASS_HOLD_MS);
-    writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
+    writeServosSafe(activeS1Home, activeS2Home);
     emitServoPositions();
     delay(S1_HOME_SETTLE_MS);
-    actuateAndHold("METAL", activeS1Home, activeS2Metal, activeS3Home, 6, "DRY", "VALID", 850, true, true);
+    actuateAndHold("METAL", activeS1Home, activeS2Metal, 6, "DRY", "VALID", 850, true, true);
   } else if (upper == "TEST_SANITARY") {
-    actuateAndHold("SANITARY", activeS1Sanitary, activeS2Home, activeS3Home, 6, "SANITARY", "VALID", readFilteredMetalAdc(), false, true);
+    actuateAndHold("SANITARY", activeS1Sanitary, activeS2Home, 6, "SANITARY", "VALID", readFilteredMetalAdc(), false, true);
   } else if (upper == "DEMO_ON") {
     serialDemoMode = true;
     lastDemoTickMs = millis();
@@ -757,11 +680,11 @@ void runSerialDemoTick() {
   lastDemoTickMs = millis();
 
   if (demoStep == 0) {
-    actuateAndHold("METAL", activeS1Home, activeS2Metal, activeS3Home, 6, "DRY", "VALID", 840, true, false);
+    actuateAndHold("METAL", activeS1Home, activeS2Metal, 6, "DRY", "VALID", 840, true, false);
   } else if (demoStep == 1) {
-    actuateAndHold("DRY", activeS1Home, activeS2Dry, activeS3Home, 7, "DRY", "VALID", 18, false, false);
+    actuateAndHold("DRY", activeS1Home, activeS2Dry, 7, "DRY", "VALID", 18, false, false);
   } else {
-    actuateAndHold("WET", activeS1Home, activeS2Home, activeS3Wet, 5, "WET", "VALID", 15, false, false);
+    actuateAndHold("WET", activeS1Wet, activeS2Home, 5, "WET", "VALID", 15, false, false);
   }
   demoStep = (demoStep + 1) % 3;
 }
@@ -793,8 +716,6 @@ void setup() {
   Serial.print(SERVO_WET_DRY_PIN);
   Serial.print(F("|S2_PIN=D"));
   Serial.print(SERVO_METAL_PIN);
-  Serial.print(F("|S3_PIN=D"));
-  Serial.print(SERVO_WET_AUX_PIN);
   Serial.print(F("|METAL_PIN=A1|THR="));
   Serial.println(activeMetalThreshold);
   emitConfigTelemetry();
@@ -833,7 +754,7 @@ void loop() {
         Serial.println(F("STAGE:CHECKING_AI"));
 
         if (ENABLE_4WAY_SANITARY && digitalRead(SANITARY_PIN) == SANITARY_ACTIVE_STATE) {
-          actuateAndHold("SANITARY", activeS1Sanitary, activeS2Home, activeS3Home, activeDistanceCm, "SANITARY", "VALID", readFilteredMetalAdc(), false, false);
+          actuateAndHold("SANITARY", activeS1Sanitary, activeS2Home, activeDistanceCm, "SANITARY", "VALID", readFilteredMetalAdc(), false, false);
         } else {
           enterState(STATE_SETTLE_AI);
         }
@@ -880,16 +801,14 @@ void loop() {
           emitAiTelemetry(dryActive, wetActive, candidate);
 
           if (candidate == AI_CLASS_WET) {
-            // WET path: move Servo 1 (D9) to activeS1Wet while D10 & D11 stay Homed, then home D9 before moving D11
-            writeServosSafe(activeS1Wet, activeS2Home, activeS3Home);
-            emitServoPositions();
-            enterState(STATE_PASS_WET);
+            // WET path: Servo 1 (D9) diverts directly to Wet while Servo 2 (D10) stays Homed
+            actuateAndHold("WET", activeS1Wet, activeS2Home, activeDistanceCm, "WET", "VALID", readFilteredMetalAdc(), false, false);
             break;
           }
 
           if (candidate == AI_CLASS_DRY) {
-            // DRY path: move Servo 1 (D9) to activeS1DryPass while D10 & D11 stay at Home
-            writeServosSafe(activeS1DryPass, activeS2Home, activeS3Home);
+            // DRY path: move Servo 1 (D9) to activeS1DryPass while D10 stays at Home
+            writeServosSafe(activeS1DryPass, activeS2Home);
             emitServoPositions();
             enterState(STATE_PASS_TO_STAGE2);
             break;
@@ -910,7 +829,6 @@ void loop() {
           "ERROR",
           activeS1Home,
           activeS2Home,
-          activeS3Home,
           activeDistanceCm,
           aiClassToString(finalFail),
           aiClassValidity(finalFail),
@@ -926,35 +844,12 @@ void loop() {
       break;
     }
 
-    case STATE_PASS_WET: {
-      if (now - stateStartMs >= S1_PASS_HOLD_MS) {
-        // Return main Servo 1 (D9) to Home BEFORE moving Wet Servo 3 (D11)
-        writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
-        emitServoPositions();
-        enterState(STATE_HOME_MAIN_BEFORE_WET);
-      }
-      break;
-    }
-
-    case STATE_HOME_MAIN_BEFORE_WET: {
-      if (!cooldownServosDetached && (now - stateStartMs >= 650)) {
-        detachIdleServos();
-        cooldownServosDetached = true;
-      }
-      if (now - stateStartMs >= S1_HOME_SETTLE_MS) {
-        // Main Servo 1 (D9) is verified Homed & detached; now move Servo 3 (D11) to Wet side
-        detachIdleServos();
-        actuateAndHold("WET", activeS1Home, activeS2Home, activeS3Wet, activeDistanceCm, "WET", "VALID", readFilteredMetalAdc(), false, false);
-      }
-      break;
-    }
-
     case STATE_PASS_TO_STAGE2: {
-      // Keep polling metal plates during drop, while D10 & D11 stay strictly at Home
+      // Keep polling metal plates during drop, while D10 stays strictly at Home
       sampleAndLatchMetal(now, false);
       if (now - stateStartMs >= S1_PASS_HOLD_MS) {
         // Return main Servo 1 (D9) to Home BEFORE allowing Servo 2 (D10) to move
-        writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
+        writeServosSafe(activeS1Home, activeS2Home);
         emitServoPositions();
         enterState(STATE_HOME_MAIN_BEFORE_S2);
       }
@@ -980,9 +875,9 @@ void loop() {
       if (latchedSettled || metalWindowDone) {
         // Main Servo 1 (D9) is verified Homed; now Servo 2 (D10) moves to Metal or Dry
         if (metalLatched) {
-          actuateAndHold("METAL", activeS1Home, activeS2Metal, activeS3Home, activeDistanceCm, "DRY", "VALID", peakMetalAdc, true, false);
+          actuateAndHold("METAL", activeS1Home, activeS2Metal, activeDistanceCm, "DRY", "VALID", peakMetalAdc, true, false);
         } else {
-          actuateAndHold("DRY", activeS1Home, activeS2Dry, activeS3Home, activeDistanceCm, "DRY", "VALID", peakMetalAdc, false, false);
+          actuateAndHold("DRY", activeS1Home, activeS2Dry, activeDistanceCm, "DRY", "VALID", peakMetalAdc, false, false);
         }
       }
       break;

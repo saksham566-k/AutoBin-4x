@@ -29,7 +29,6 @@ export interface SegregationEvent {
   resultLabel: string;
   servo1Angle: number;
   servo2Angle: number;
-  servo3Angle: number;
   distanceCm: number | null;
   aiClassification: AiClassification;
   aiValidity: AiValidity;
@@ -59,8 +58,6 @@ export interface HardwareConfig {
   s2Dry: number;
   s2Home: number;
   s2Metal: number;
-  s3Home: number;
-  s3Wet: number;
 }
 
 export const DEFAULT_HARDWARE_CONFIG: HardwareConfig = {
@@ -73,8 +70,6 @@ export const DEFAULT_HARDWARE_CONFIG: HardwareConfig = {
   s2Dry: 40,
   s2Home: 90,
   s2Metal: 140,
-  s3Home: 90,
-  s3Wet: 150,
 };
 
 export interface HardwareSnapshot {
@@ -91,7 +86,6 @@ export interface HardwareSnapshot {
   metalLatched: boolean;
   servo1Angle: number; // Pin D9: Main Wet / Dry Pass
   servo2Angle: number; // Pin D10: Stage 2 Dry / Metal
-  servo3Angle: number; // Pin D11: Wet-Side Diverter
   stage: SortStage;
   lastCategory: WasteCategory | null;
   lastEventTimestamp: string | null;
@@ -105,7 +99,6 @@ export interface CategoryMeta {
   chamberName: string;
   servo1Target: number;
   servo2Target: number;
-  servo3Target: number;
   routeLabel: string;
   description: string;
   accentText: string;
@@ -123,7 +116,6 @@ export const CATEGORY_META: Record<WasteCategory, CategoryMeta> = {
     chamberName: 'Metal Chamber',
     servo1Target: 90,
     servo2Target: 140,
-    servo3Target: 90,
     routeLabel: 'S1 140°→90° · D10 140°',
     description: 'WitBlox AI DRY -> D9 Homed -> D10 Metal divert',
     accentText: 'text-amber-400',
@@ -139,7 +131,6 @@ export const CATEGORY_META: Record<WasteCategory, CategoryMeta> = {
     chamberName: 'Dry Chamber',
     servo1Target: 90,
     servo2Target: 40,
-    servo3Target: 90,
     routeLabel: 'S1 140°→90° · D10 40°',
     description: 'WitBlox AI DRY -> D9 Homed -> D10 Dry divert',
     accentText: 'text-emerald-400',
@@ -153,11 +144,10 @@ export const CATEGORY_META: Record<WasteCategory, CategoryMeta> = {
     id: 'WET',
     label: 'Wet',
     chamberName: 'Wet Chamber',
-    servo1Target: 90,
+    servo1Target: 30,
     servo2Target: 90,
-    servo3Target: 150,
-    routeLabel: 'S1 30°→90° · D11 150°',
-    description: 'WitBlox AI WET -> D9 30°→90° -> D11 Wet divert',
+    routeLabel: 'S1 30° · D10 90°',
+    description: 'WitBlox AI WET -> D9 Wet divert',
     accentText: 'text-sky-400',
     accentBg: 'bg-sky-500/10',
     accentBorder: 'border-sky-400/50',
@@ -171,8 +161,7 @@ export const CATEGORY_META: Record<WasteCategory, CategoryMeta> = {
     chamberName: 'Sanitary Chamber',
     servo1Target: 55,
     servo2Target: 90,
-    servo3Target: 90,
-    routeLabel: 'S1 55° · D10/D11 90°',
+    routeLabel: 'S1 55° · D10 90°',
     description: 'Optional 4-way sanitary chute on Servo 1 (D9)',
     accentText: 'text-violet-400',
     accentBg: 'bg-violet-500/10',

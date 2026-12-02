@@ -174,7 +174,7 @@ export const ActivityAndSerialPanel: React.FC<ActivityAndSerialPanelProps> = ({
                         AI {ev.aiClassification} ({ev.aiValidity})
                         {ev.metalAdc !== null ? ` · A1 ${ev.metalAdc}` : ''}
                         {` · Metal ${ev.metalDetected ? 'Yes' : 'No'}`}
-                        {` · S1 ${ev.servo1Angle}° · S2 ${ev.servo2Angle}° · S3 ${ev.servo3Angle}° · ${sourceText}`}
+                        {` · S1 ${ev.servo1Angle}° · S2 ${ev.servo2Angle}° · ${sourceText}`}
                       </div>
                     </div>
                     <div className="text-xs font-mono tabular-nums text-slate-400 whitespace-nowrap shrink-0 pt-0.5">
@@ -257,7 +257,6 @@ export const ActivityAndSerialPanel: React.FC<ActivityAndSerialPanelProps> = ({
             'READ_SENSORS',
             'TEST_S1',
             'TEST_S2',
-            'TEST_S3',
             'TEST_METAL',
             'TEST_DRY',
             'TEST_WET',

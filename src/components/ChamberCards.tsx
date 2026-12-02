@@ -44,9 +44,9 @@ export const ChamberCards: React.FC<ChamberCardsProps> = ({
       case 'DRY':
         return `S1 ${config.s1DryPass}°→${config.s1Home}° · D10 ${config.s2Dry}°`;
       case 'WET':
-        return `S1 ${config.s1Wet}°→${config.s1Home}° · D11 ${config.s3Wet}°`;
+        return `S1 ${config.s1Wet}° · D10 ${config.s2Home}°`;
       case 'SANITARY':
-        return `S1 ${config.s1Sanitary}° · D10/D11 ${config.s2Home}°`;
+        return `S1 ${config.s1Sanitary}° · D10 ${config.s2Home}°`;
     }
   };
 
@@ -150,7 +150,7 @@ export const ChamberCards: React.FC<ChamberCardsProps> = ({
             <span className="text-xs font-mono text-slate-400 tabular-nums">
               AI {snapshot.aiClassification} · A1{' '}
               {snapshot.metalAdc !== null ? snapshot.metalAdc : '--'} · D9 {snapshot.servo1Angle}° ·
-              D10 {snapshot.servo2Angle}° · D11 {snapshot.servo3Angle}°
+              D10 {snapshot.servo2Angle}°
             </span>
           </div>
           <div className="mt-2 text-xs text-slate-400">
