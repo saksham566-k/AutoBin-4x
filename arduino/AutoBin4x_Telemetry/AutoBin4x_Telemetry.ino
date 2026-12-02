@@ -132,6 +132,21 @@ unsigned long lastDemoTickMs = 0;
 const bool DETACH_IDLE_SERVOS = true; // Detach servos at Home so only 1 servo draws current at a time
 
 int activeMetalThreshold = METAL_ADC_THRESHOLD;
+int activeMinDistanceCm = MIN_DISTANCE_CM;
+int activeTargetDistanceCm = TARGET_DISTANCE_CM;
+
+int activeS1Home = S1_HOME;
+int activeS1Wet = S1_WET;
+int activeS1Sanitary = S1_SANITARY;
+int activeS1DryPass = S1_DRY_PASS;
+
+int activeS2Home = S2_HOME;
+int activeS2Dry = S2_DRY;
+int activeS2Metal = S2_METAL;
+
+int activeS3Home = S3_HOME;
+int activeS3Wet = S3_WET;
+
 int currentS1Angle = S1_HOME;
 int currentS2Angle = S2_HOME;
 int currentS3Angle = S3_HOME;
@@ -172,7 +187,7 @@ int readSinglePingCm() {
     return -1;
   }
   int cm = (int)((duration * 0.0343) / 2.0);
-  if (cm < MIN_DISTANCE_CM || cm > 200) {
+  if (cm < activeMinDistanceCm || cm > 200) {
     return -1;
   }
   return cm;
@@ -272,21 +287,21 @@ void driveServo(Servo &srv, int pin, int angle) {
 
 void detachIdleServos() {
   if (!DETACH_IDLE_SERVOS) return;
-  if (wetDryServo.attached() && currentS1Angle == S1_HOME) {
+  if (wetDryServo.attached() && currentS1Angle == activeS1Home) {
     wetDryServo.detach();
   }
-  if (metalServo.attached() && currentS2Angle == S2_HOME) {
+  if (metalServo.attached() && currentS2Angle == activeS2Home) {
     metalServo.detach();
   }
-  if (wetAuxServo.attached() && currentS3Angle == S3_HOME) {
+  if (wetAuxServo.attached() && currentS3Angle == activeS3Home) {
     wetAuxServo.detach();
   }
 }
 
 void writeServosSafe(int s1Target, int s2Target, int s3Target) {
   // Interlock: Servo 2 (D10) and Servo 3 (D8) can only move away from Home when Servo 1 (D9) is Homed
-  int safeS2 = (s1Target == S1_HOME) ? s2Target : S2_HOME;
-  int safeS3 = (s1Target == S1_HOME) ? s3Target : S3_HOME;
+  int safeS2 = (s1Target == activeS1Home) ? s2Target : activeS2Home;
+  int safeS3 = (s1Target == activeS1Home) ? s3Target : activeS3Home;
 
   int prevS1 = currentS1Angle;
   int prevS2 = currentS2Angle;
@@ -297,24 +312,24 @@ void writeServosSafe(int s1Target, int s2Target, int s3Target) {
   currentS3Angle = safeS3;
 
   if (DETACH_IDLE_SERVOS) {
-    if (currentS1Angle == S1_HOME && prevS1 == S1_HOME && wetDryServo.attached()) {
+    if (currentS1Angle == activeS1Home && prevS1 == activeS1Home && wetDryServo.attached()) {
       wetDryServo.detach();
     }
-    if (currentS2Angle == S2_HOME && prevS2 == S2_HOME && metalServo.attached()) {
+    if (currentS2Angle == activeS2Home && prevS2 == activeS2Home && metalServo.attached()) {
       metalServo.detach();
     }
-    if (currentS3Angle == S3_HOME && prevS3 == S3_HOME && wetAuxServo.attached()) {
+    if (currentS3Angle == activeS3Home && prevS3 == activeS3Home && wetAuxServo.attached()) {
       wetAuxServo.detach();
     }
   }
 
-  if (currentS1Angle != S1_HOME || prevS1 != S1_HOME || !DETACH_IDLE_SERVOS) {
+  if (currentS1Angle != activeS1Home || prevS1 != activeS1Home || !DETACH_IDLE_SERVOS) {
     driveServo(wetDryServo, SERVO_WET_DRY_PIN, currentS1Angle);
   }
-  if (currentS2Angle != S2_HOME || prevS2 != S2_HOME || !DETACH_IDLE_SERVOS) {
+  if (currentS2Angle != activeS2Home || prevS2 != activeS2Home || !DETACH_IDLE_SERVOS) {
     driveServo(metalServo, SERVO_METAL_PIN, currentS2Angle);
   }
-  if (currentS3Angle != S3_HOME || prevS3 != S3_HOME || !DETACH_IDLE_SERVOS) {
+  if (currentS3Angle != activeS3Home || prevS3 != activeS3Home || !DETACH_IDLE_SERVOS) {
     driveServo(wetAuxServo, SERVO_WET_AUX_PIN, currentS3Angle);
   }
 }
@@ -329,32 +344,32 @@ void emitServoPositions() {
 }
 
 void returnServosHome() {
-  writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+  writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
   Serial.print(F("SERVO:HOME:S1="));
-  Serial.print(S1_HOME);
+  Serial.print(activeS1Home);
   Serial.print(F("|S2="));
-  Serial.print(S2_HOME);
+  Serial.print(activeS2Home);
   Serial.print(F("|S3="));
-  Serial.println(S3_HOME);
+  Serial.println(activeS3Home);
 }
 
 void returnAllServosHomeForce() {
-  currentS1Angle = S1_HOME;
-  currentS2Angle = S2_HOME;
-  currentS3Angle = S3_HOME;
-  driveServo(wetDryServo, SERVO_WET_DRY_PIN, S1_HOME);
+  currentS1Angle = activeS1Home;
+  currentS2Angle = activeS2Home;
+  currentS3Angle = activeS3Home;
+  driveServo(wetDryServo, SERVO_WET_DRY_PIN, activeS1Home);
   delay(200);
-  driveServo(metalServo, SERVO_METAL_PIN, S2_HOME);
+  driveServo(metalServo, SERVO_METAL_PIN, activeS2Home);
   delay(200);
-  driveServo(wetAuxServo, SERVO_WET_AUX_PIN, S3_HOME);
+  driveServo(wetAuxServo, SERVO_WET_AUX_PIN, activeS3Home);
   delay(350);
   detachIdleServos();
   Serial.print(F("SERVO:HOME:S1="));
-  Serial.print(S1_HOME);
+  Serial.print(activeS1Home);
   Serial.print(F("|S2="));
-  Serial.print(S2_HOME);
+  Serial.print(activeS2Home);
   Serial.print(F("|S3="));
-  Serial.println(S3_HOME);
+  Serial.println(activeS3Home);
 }
 
 void emitAiTelemetry(bool dryActive, bool wetActive, AiClass cls) {
@@ -495,6 +510,50 @@ void actuateAndHold(const char* eventKey, int s1Target, int s2Target, int s3Targ
 // ============================================================================
 // 8. SERIAL COMMAND HANDLER
 // ============================================================================
+void emitConfigTelemetry() {
+  Serial.print(F("CFG:DIST="));
+  Serial.print(activeMinDistanceCm);
+  Serial.print(',');
+  Serial.print(activeTargetDistanceCm);
+  Serial.print(F("|S1="));
+  Serial.print(activeS1Wet);
+  Serial.print(',');
+  Serial.print(activeS1Home);
+  Serial.print(',');
+  Serial.print(activeS1DryPass);
+  Serial.print(',');
+  Serial.print(activeS1Sanitary);
+  Serial.print(F("|S2="));
+  Serial.print(activeS2Dry);
+  Serial.print(',');
+  Serial.print(activeS2Home);
+  Serial.print(',');
+  Serial.print(activeS2Metal);
+  Serial.print(F("|S3="));
+  Serial.print(activeS3Home);
+  Serial.print(',');
+  Serial.println(activeS3Wet);
+}
+
+bool parseCsvInts(const String &csv, int *out, int expectedCount) {
+  int start = 0;
+  for (int i = 0; i < expectedCount; i++) {
+    int comma = csv.indexOf(',', start);
+    String token;
+    if (i < expectedCount - 1) {
+      if (comma == -1) return false;
+      token = csv.substring(start, comma);
+      start = comma + 1;
+    } else {
+      token = (comma == -1) ? csv.substring(start) : csv.substring(start, comma);
+    }
+    token.trim();
+    if (token.length() == 0) return false;
+    out[i] = token.toInt();
+  }
+  return true;
+}
+
 void checkSerialCommands() {
   if (!Serial.available()) return;
 
@@ -507,6 +566,8 @@ void checkSerialCommands() {
 
   if (upper == "PING") {
     Serial.println(F("ACK:PONG|AUTO_BIN_4X_WITBLOX_A1"));
+  } else if (upper == "GET_CONFIG") {
+    emitConfigTelemetry();
   } else if (upper == "HOME") {
     returnAllServosHomeForce();
     resetCycleData();
@@ -529,67 +590,139 @@ void checkSerialCommands() {
     } else {
       Serial.println(F("ERR:INVALID_THRESHOLD_RANGE_10_1000"));
     }
+  } else if (upper.startsWith("SET_DIST_RANGE:")) {
+    int vals[2];
+    if (parseCsvInts(cmd.substring(15), vals, 2)) {
+      int minD = constrain(vals[0], 2, 150);
+      int maxD = constrain(vals[1], minD, 200);
+      activeMinDistanceCm = minD;
+      activeTargetDistanceCm = maxD;
+      Serial.print(F("ACK:DIST_RANGE="));
+      Serial.print(activeMinDistanceCm);
+      Serial.print(',');
+      Serial.println(activeTargetDistanceCm);
+    } else {
+      Serial.println(F("ERR:INVALID_DIST_RANGE"));
+    }
+  } else if (upper.startsWith("SET_S1_ANGLES:")) {
+    int vals[4];
+    String payload = cmd.substring(14);
+    bool has4 = parseCsvInts(payload, vals, 4);
+    if (has4 || parseCsvInts(payload, vals, 3)) {
+      activeS1Wet = constrain(vals[0], 0, 180);
+      activeS1Home = constrain(vals[1], 0, 180);
+      activeS1DryPass = constrain(vals[2], 0, 180);
+      if (has4) {
+        activeS1Sanitary = constrain(vals[3], 0, 180);
+      }
+      if (currentState == STATE_IDLE) {
+        returnAllServosHomeForce();
+      }
+      Serial.print(F("ACK:S1_ANGLES="));
+      Serial.print(activeS1Wet);
+      Serial.print(',');
+      Serial.print(activeS1Home);
+      Serial.print(',');
+      Serial.print(activeS1DryPass);
+      Serial.print(',');
+      Serial.println(activeS1Sanitary);
+    } else {
+      Serial.println(F("ERR:INVALID_S1_ANGLES"));
+    }
+  } else if (upper.startsWith("SET_S2_ANGLES:")) {
+    int vals[3];
+    if (parseCsvInts(cmd.substring(14), vals, 3)) {
+      activeS2Dry = constrain(vals[0], 0, 180);
+      activeS2Home = constrain(vals[1], 0, 180);
+      activeS2Metal = constrain(vals[2], 0, 180);
+      if (currentState == STATE_IDLE) {
+        returnAllServosHomeForce();
+      }
+      Serial.print(F("ACK:S2_ANGLES="));
+      Serial.print(activeS2Dry);
+      Serial.print(',');
+      Serial.print(activeS2Home);
+      Serial.print(',');
+      Serial.println(activeS2Metal);
+    } else {
+      Serial.println(F("ERR:INVALID_S2_ANGLES"));
+    }
+  } else if (upper.startsWith("SET_S3_ANGLES:")) {
+    int vals[2];
+    if (parseCsvInts(cmd.substring(14), vals, 2)) {
+      activeS3Home = constrain(vals[0], 0, 180);
+      activeS3Wet = constrain(vals[1], 0, 180);
+      if (currentState == STATE_IDLE) {
+        returnAllServosHomeForce();
+      }
+      Serial.print(F("ACK:S3_ANGLES="));
+      Serial.print(activeS3Home);
+      Serial.print(',');
+      Serial.println(activeS3Wet);
+    } else {
+      Serial.println(F("ERR:INVALID_S3_ANGLES"));
+    }
   } else if (upper == "TEST_S1") {
-    writeServosSafe(S1_WET, S2_HOME, S3_HOME);
+    writeServosSafe(activeS1Wet, activeS2Home, activeS3Home);
     emitServoPositions();
     delay(700);
-    writeServosSafe(S1_DRY_PASS, S2_HOME, S3_HOME);
+    writeServosSafe(activeS1DryPass, activeS2Home, activeS3Home);
     emitServoPositions();
     delay(800);
     returnServosHome();
     delay(S1_HOME_SETTLE_MS);
     detachIdleServos();
   } else if (upper == "TEST_S2") {
-    if (currentS1Angle != S1_HOME) {
-      writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+    if (currentS1Angle != activeS1Home) {
+      writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
       delay(S1_HOME_SETTLE_MS);
     }
-    writeServosSafe(S1_HOME, S2_DRY, S3_HOME);
+    writeServosSafe(activeS1Home, activeS2Dry, activeS3Home);
     emitServoPositions();
     delay(700);
-    writeServosSafe(S1_HOME, S2_METAL, S3_HOME);
+    writeServosSafe(activeS1Home, activeS2Metal, activeS3Home);
     emitServoPositions();
     delay(800);
     returnServosHome();
     delay(500);
     detachIdleServos();
   } else if (upper == "TEST_S3") {
-    if (currentS1Angle != S1_HOME) {
-      writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+    if (currentS1Angle != activeS1Home) {
+      writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
       delay(S1_HOME_SETTLE_MS);
     }
-    writeServosSafe(S1_HOME, S2_HOME, S3_WET);
+    writeServosSafe(activeS1Home, activeS2Home, activeS3Wet);
     emitServoPositions();
     delay(900);
     returnServosHome();
     delay(500);
     detachIdleServos();
   } else if (upper == "TEST_WET") {
-    writeServosSafe(S1_WET, S2_HOME, S3_HOME);
+    writeServosSafe(activeS1Wet, activeS2Home, activeS3Home);
     emitServoPositions();
     delay(S1_PASS_HOLD_MS);
-    writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+    writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
     emitServoPositions();
     delay(S1_HOME_SETTLE_MS);
-    actuateAndHold("WET", S1_HOME, S2_HOME, S3_WET, 6, "WET", "VALID", readFilteredMetalAdc(), false, true);
+    actuateAndHold("WET", activeS1Home, activeS2Home, activeS3Wet, 6, "WET", "VALID", readFilteredMetalAdc(), false, true);
   } else if (upper == "TEST_DRY") {
-    writeServosSafe(S1_DRY_PASS, S2_HOME, S3_HOME);
+    writeServosSafe(activeS1DryPass, activeS2Home, activeS3Home);
     emitServoPositions();
     delay(S1_PASS_HOLD_MS);
-    writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+    writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
     emitServoPositions();
     delay(S1_HOME_SETTLE_MS);
-    actuateAndHold("DRY", S1_HOME, S2_DRY, S3_HOME, 7, "DRY", "VALID", 20, false, true);
+    actuateAndHold("DRY", activeS1Home, activeS2Dry, activeS3Home, 7, "DRY", "VALID", 20, false, true);
   } else if (upper == "TEST_METAL") {
-    writeServosSafe(S1_DRY_PASS, S2_HOME, S3_HOME);
+    writeServosSafe(activeS1DryPass, activeS2Home, activeS3Home);
     emitServoPositions();
     delay(S1_PASS_HOLD_MS);
-    writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+    writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
     emitServoPositions();
     delay(S1_HOME_SETTLE_MS);
-    actuateAndHold("METAL", S1_HOME, S2_METAL, S3_HOME, 6, "DRY", "VALID", 850, true, true);
+    actuateAndHold("METAL", activeS1Home, activeS2Metal, activeS3Home, 6, "DRY", "VALID", 850, true, true);
   } else if (upper == "TEST_SANITARY") {
-    actuateAndHold("SANITARY", S1_SANITARY, S2_HOME, S3_HOME, 6, "SANITARY", "VALID", readFilteredMetalAdc(), false, true);
+    actuateAndHold("SANITARY", activeS1Sanitary, activeS2Home, activeS3Home, 6, "SANITARY", "VALID", readFilteredMetalAdc(), false, true);
   } else if (upper == "DEMO_ON") {
     serialDemoMode = true;
     lastDemoTickMs = millis();
@@ -613,11 +746,11 @@ void runSerialDemoTick() {
   lastDemoTickMs = millis();
 
   if (demoStep == 0) {
-    actuateAndHold("METAL", S1_HOME, S2_METAL, S3_HOME, 6, "DRY", "VALID", 840, true, false);
+    actuateAndHold("METAL", activeS1Home, activeS2Metal, activeS3Home, 6, "DRY", "VALID", 840, true, false);
   } else if (demoStep == 1) {
-    actuateAndHold("DRY", S1_HOME, S2_DRY, S3_HOME, 7, "DRY", "VALID", 18, false, false);
+    actuateAndHold("DRY", activeS1Home, activeS2Dry, activeS3Home, 7, "DRY", "VALID", 18, false, false);
   } else {
-    actuateAndHold("WET", S1_HOME, S2_HOME, S3_WET, 5, "WET", "VALID", 15, false, false);
+    actuateAndHold("WET", activeS1Home, activeS2Home, activeS3Wet, 5, "WET", "VALID", 15, false, false);
   }
   demoStep = (demoStep + 1) % 3;
 }
@@ -653,6 +786,7 @@ void setup() {
   Serial.print(SERVO_WET_AUX_PIN);
   Serial.print(F("|METAL_PIN=A1|THR="));
   Serial.println(activeMetalThreshold);
+  emitConfigTelemetry();
   emitIdleCalibrationHeartbeat();
   Serial.println(F("STAGE:IDLE"));
   Serial.println(F("Auto Bin 4x ready (WitBlox AI + Two-Plate Metal)."));
@@ -672,7 +806,7 @@ void loop() {
       }
 
       int dist = readFilteredDistanceCm();
-      if (dist >= MIN_DISTANCE_CM && dist <= TARGET_DISTANCE_CM) {
+      if (dist >= activeMinDistanceCm && dist <= activeTargetDistanceCm) {
         confirmCount++;
       } else {
         confirmCount = 0;
@@ -688,7 +822,7 @@ void loop() {
         Serial.println(F("STAGE:CHECKING_AI"));
 
         if (ENABLE_4WAY_SANITARY && digitalRead(SANITARY_PIN) == SANITARY_ACTIVE_STATE) {
-          actuateAndHold("SANITARY", S1_SANITARY, S2_HOME, S3_HOME, activeDistanceCm, "SANITARY", "VALID", readFilteredMetalAdc(), false, false);
+          actuateAndHold("SANITARY", activeS1Sanitary, activeS2Home, activeS3Home, activeDistanceCm, "SANITARY", "VALID", readFilteredMetalAdc(), false, false);
         } else {
           enterState(STATE_SETTLE_AI);
         }
@@ -731,16 +865,16 @@ void loop() {
           emitAiTelemetry(dryActive, wetActive, candidate);
 
           if (candidate == AI_CLASS_WET) {
-            // WET path: move Servo 1 (D9) to 20 deg while D10 & D8 stay Homed, then home D9 before moving D8
-            writeServosSafe(S1_WET, S2_HOME, S3_HOME);
+            // WET path: move Servo 1 (D9) to activeS1Wet while D10 & D8 stay Homed, then home D9 before moving D8
+            writeServosSafe(activeS1Wet, activeS2Home, activeS3Home);
             emitServoPositions();
             enterState(STATE_PASS_WET);
             break;
           }
 
           if (candidate == AI_CLASS_DRY) {
-            // DRY path: move Servo 1 (D9) to 160 deg Dry Pass while D10 & D8 stay at Home
-            writeServosSafe(S1_DRY_PASS, S2_HOME, S3_HOME);
+            // DRY path: move Servo 1 (D9) to activeS1DryPass while D10 & D8 stay at Home
+            writeServosSafe(activeS1DryPass, activeS2Home, activeS3Home);
             emitServoPositions();
             enterState(STATE_PASS_TO_STAGE2);
             break;
@@ -759,9 +893,9 @@ void loop() {
         Serial.println(F("STAGE:AI_ERROR"));
         emitSortEvent(
           "ERROR",
-          S1_HOME,
-          S2_HOME,
-          S3_HOME,
+          activeS1Home,
+          activeS2Home,
+          activeS3Home,
           activeDistanceCm,
           aiClassToString(finalFail),
           aiClassValidity(finalFail),
@@ -779,8 +913,8 @@ void loop() {
 
     case STATE_PASS_WET: {
       if (now - stateStartMs >= S1_PASS_HOLD_MS) {
-        // Return main Servo 1 (D9) to Home (90 deg) BEFORE moving Wet Servo 3 (D8)
-        writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+        // Return main Servo 1 (D9) to Home BEFORE moving Wet Servo 3 (D8)
+        writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
         emitServoPositions();
         enterState(STATE_HOME_MAIN_BEFORE_WET);
       }
@@ -789,8 +923,8 @@ void loop() {
 
     case STATE_HOME_MAIN_BEFORE_WET: {
       if (now - stateStartMs >= S1_HOME_SETTLE_MS) {
-        // Main Servo 1 (D9) is verified Homed; now move Servo 3 (D8) to Wet side (150 deg)
-        actuateAndHold("WET", S1_HOME, S2_HOME, S3_WET, activeDistanceCm, "WET", "VALID", readFilteredMetalAdc(), false, false);
+        // Main Servo 1 (D9) is verified Homed; now move Servo 3 (D8) to Wet side
+        actuateAndHold("WET", activeS1Home, activeS2Home, activeS3Wet, activeDistanceCm, "WET", "VALID", readFilteredMetalAdc(), false, false);
       }
       break;
     }
@@ -799,8 +933,8 @@ void loop() {
       // Keep polling metal plates during drop, while D10 & D8 stay strictly at Home
       sampleAndLatchMetal(now, false);
       if (now - stateStartMs >= S1_PASS_HOLD_MS) {
-        // Return main Servo 1 (D9) to Home (90 deg) BEFORE allowing Servo 2 (D10) to move
-        writeServosSafe(S1_HOME, S2_HOME, S3_HOME);
+        // Return main Servo 1 (D9) to Home BEFORE allowing Servo 2 (D10) to move
+        writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
         emitServoPositions();
         enterState(STATE_HOME_MAIN_BEFORE_S2);
       }
@@ -824,11 +958,11 @@ void loop() {
       bool latchedSettled = metalLatched && (now - metalDebounceStartMs >= METAL_POST_LATCH_HOLD_MS);
 
       if (latchedSettled || metalWindowDone) {
-        // Main Servo 1 (D9) is verified Homed (90 deg); now Servo 2 (D10) moves to Metal (150) or Dry (30)
+        // Main Servo 1 (D9) is verified Homed; now Servo 2 (D10) moves to Metal or Dry
         if (metalLatched) {
-          actuateAndHold("METAL", S1_HOME, S2_METAL, S3_HOME, activeDistanceCm, "DRY", "VALID", peakMetalAdc, true, false);
+          actuateAndHold("METAL", activeS1Home, activeS2Metal, activeS3Home, activeDistanceCm, "DRY", "VALID", peakMetalAdc, true, false);
         } else {
-          actuateAndHold("DRY", S1_HOME, S2_DRY, S3_HOME, activeDistanceCm, "DRY", "VALID", peakMetalAdc, false, false);
+          actuateAndHold("DRY", activeS1Home, activeS2Dry, activeS3Home, activeDistanceCm, "DRY", "VALID", peakMetalAdc, false, false);
         }
       }
       break;
@@ -857,7 +991,7 @@ void loop() {
 
     case STATE_WAIT_CLEAR: {
       int dist = readFilteredDistanceCm();
-      if (dist < MIN_DISTANCE_CM || dist > TARGET_DISTANCE_CM) {
+      if (dist < activeMinDistanceCm || dist > activeTargetDistanceCm) {
         clearCount++;
       } else {
         clearCount = 0;

@@ -2,6 +2,7 @@ import {
   AiClassification,
   AiValidity,
   CATEGORY_META,
+  HardwareConfig,
   HardwareSnapshot,
   SortStage,
   WasteCategory,
@@ -26,6 +27,8 @@ export interface ParsedLineResult {
   metalLatched?: boolean;
   stage?: SortStage;
   isResetAck?: boolean;
+  isBootInfo?: boolean;
+  configPatch?: Partial<HardwareConfig>;
 }
 
 function normalizeCategory(raw: string): WasteCategory | undefined {
@@ -347,11 +350,84 @@ export function parseSerialLine(
     return result;
   }
 
+  const distAckMatch = line.match(/ACK:DIST_RANGE\s*=\s*(\d+)\s*,\s*(\d+)/i);
+  if (distAckMatch) {
+    result.configPatch = {
+      minDistanceCm: Number.parseInt(distAckMatch[1], 10),
+      maxDistanceCm: Number.parseInt(distAckMatch[2], 10),
+    };
+    return result;
+  }
+
+  const s1AckMatch = line.match(
+    /ACK:S1_ANGLES\s*=\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+))?/i
+  );
+  if (s1AckMatch) {
+    result.configPatch = {
+      s1Wet: Number.parseInt(s1AckMatch[1], 10),
+      s1Home: Number.parseInt(s1AckMatch[2], 10),
+      s1DryPass: Number.parseInt(s1AckMatch[3], 10),
+      ...(s1AckMatch[4] ? { s1Sanitary: Number.parseInt(s1AckMatch[4], 10) } : {}),
+    };
+    return result;
+  }
+
+  const s2AckMatch = line.match(/ACK:S2_ANGLES\s*=\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (s2AckMatch) {
+    result.configPatch = {
+      s2Dry: Number.parseInt(s2AckMatch[1], 10),
+      s2Home: Number.parseInt(s2AckMatch[2], 10),
+      s2Metal: Number.parseInt(s2AckMatch[3], 10),
+    };
+    return result;
+  }
+
+  const s3AckMatch = line.match(/ACK:S3_ANGLES\s*=\s*(\d+)\s*,\s*(\d+)/i);
+  if (s3AckMatch) {
+    result.configPatch = {
+      s3Home: Number.parseInt(s3AckMatch[1], 10),
+      s3Wet: Number.parseInt(s3AckMatch[2], 10),
+    };
+    return result;
+  }
+
+  if (upperLine.startsWith('CFG:')) {
+    const patch: Partial<HardwareConfig> = {};
+    const distM = line.match(/DIST\s*=\s*(\d+)\s*,\s*(\d+)/i);
+    const s1M = line.match(/S1\s*=\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+))?/i);
+    const s2M = line.match(/S2\s*=\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    const s3M = line.match(/S3\s*=\s*(\d+)\s*,\s*(\d+)/i);
+    if (distM) {
+      patch.minDistanceCm = Number.parseInt(distM[1], 10);
+      patch.maxDistanceCm = Number.parseInt(distM[2], 10);
+    }
+    if (s1M) {
+      patch.s1Wet = Number.parseInt(s1M[1], 10);
+      patch.s1Home = Number.parseInt(s1M[2], 10);
+      patch.s1DryPass = Number.parseInt(s1M[3], 10);
+      if (s1M[4]) patch.s1Sanitary = Number.parseInt(s1M[4], 10);
+    }
+    if (s2M) {
+      patch.s2Dry = Number.parseInt(s2M[1], 10);
+      patch.s2Home = Number.parseInt(s2M[2], 10);
+      patch.s2Metal = Number.parseInt(s2M[3], 10);
+    }
+    if (s3M) {
+      patch.s3Home = Number.parseInt(s3M[1], 10);
+      patch.s3Wet = Number.parseInt(s3M[2], 10);
+    }
+    if (Object.keys(patch).length > 0) {
+      result.configPatch = patch;
+    }
+    return result;
+  }
+
   const bootThrMatch = line.match(/INFO:BOOT.*\|THR\s*=\s*(\d+)/i);
   if (bootThrMatch) {
     result.metalThreshold = Number.parseInt(bootThrMatch[1], 10);
     result.stage = 'IDLE';
     result.metalLatched = false;
+    result.isBootInfo = true;
     return result;
   }
 

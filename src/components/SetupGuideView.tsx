@@ -87,8 +87,8 @@ export const SetupGuideView: React.FC = () => {
     },
     {
       num: '04.',
-      title: 'Calibrate Threshold & Connect via Web Serial',
-      body: 'Power both servos from an external 5V–6V (2A–3A) supply with common GND (never Arduino 5V or Blox outputs). Upload AutoBin4x_Telemetry.ino, close Arduino IDE Serial Monitor, connect in Chrome/Edge at 9600 baud, and use Two-Plate Metal Calibration in the Live Monitor to verify Open vs Bridged ADC values.',
+      title: 'Calibrate Threshold, Angles & Connect via Web Serial',
+      body: 'Power all three servos from an external 5V–6V (2A–3A) supply with common GND (never Arduino 5V or Blox outputs). Upload AutoBin4x_Telemetry.ino, close Arduino IDE Serial Monitor, connect in Chrome/Edge at 9600 baud, and use Live Monitor to calibrate the Metal A1 threshold plus customize servo target/home angles and the ultrasonic trigger distance window.',
     },
   ];
 

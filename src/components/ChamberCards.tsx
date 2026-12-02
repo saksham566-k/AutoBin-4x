@@ -1,11 +1,18 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CATEGORY_META, ChamberCounts, HardwareSnapshot, WasteCategory } from '../types/telemetry';
+import {
+  CATEGORY_META,
+  ChamberCounts,
+  HardwareConfig,
+  HardwareSnapshot,
+  WasteCategory,
+} from '../types/telemetry';
 import { Droplets, Hammer, Leaf, Plus, ShieldAlert } from 'lucide-react';
 
 interface ChamberCardsProps {
   counts: ChamberCounts;
   snapshot: HardwareSnapshot;
+  config: HardwareConfig;
   recentFlashCategory: WasteCategory | null;
   showSanitaryChamber: boolean;
   onSimulateCategory: (category: WasteCategory) => void;
@@ -21,6 +28,7 @@ const CHAMBER_ICONS: Record<WasteCategory, React.ReactNode> = {
 export const ChamberCards: React.FC<ChamberCardsProps> = ({
   counts,
   snapshot,
+  config,
   recentFlashCategory,
   showSanitaryChamber,
   onSimulateCategory,
@@ -28,6 +36,19 @@ export const ChamberCards: React.FC<ChamberCardsProps> = ({
   const visibleCategories: WasteCategory[] = showSanitaryChamber
     ? ['METAL', 'DRY', 'WET', 'SANITARY']
     : ['METAL', 'DRY', 'WET'];
+
+  const getRouteLabel = (cat: WasteCategory): string => {
+    switch (cat) {
+      case 'METAL':
+        return `S1 ${config.s1DryPass}°→${config.s1Home}° · D10 ${config.s2Metal}°`;
+      case 'DRY':
+        return `S1 ${config.s1DryPass}°→${config.s1Home}° · D10 ${config.s2Dry}°`;
+      case 'WET':
+        return `S1 ${config.s1Wet}°→${config.s1Home}° · D8 ${config.s3Wet}°`;
+      case 'SANITARY':
+        return `S1 ${config.s1Sanitary}° · D10/D8 ${config.s2Home}°`;
+    }
+  };
 
   const totalItems =
     counts.METAL + counts.DRY + counts.WET + (showSanitaryChamber ? counts.SANITARY : 0);
@@ -106,7 +127,7 @@ export const ChamberCards: React.FC<ChamberCardsProps> = ({
           </div>
           <div className="mt-2 text-xs text-slate-400 font-mono tabular-nums truncate">
             {snapshot.stage === 'AI_ERROR' && snapshot.lastErrorReason
-              ? `Fault: ${snapshot.lastErrorReason} (servos kept at 90°)`
+              ? `Fault: ${snapshot.lastErrorReason} (servos kept at ${config.s1Home}°)`
               : snapshot.lastEventTimestamp
               ? `Updated ${snapshot.lastEventTimestamp}`
               : 'No physical segregation events recorded yet'}
@@ -190,7 +211,7 @@ export const ChamberCards: React.FC<ChamberCardsProps> = ({
                   </h3>
                 </div>
                 <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
-                  {meta.routeLabel}
+                  {getRouteLabel(cat)}
                 </span>
               </div>
 

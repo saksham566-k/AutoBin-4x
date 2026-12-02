@@ -1,14 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { CATEGORY_META, ConnectionState, HardwareSnapshot } from '../types/telemetry';
-import { RefreshCw, SlidersHorizontal } from 'lucide-react';
+import {
+  CATEGORY_META,
+  ConnectionState,
+  DEFAULT_HARDWARE_CONFIG,
+  HardwareConfig,
+  HardwareSnapshot,
+} from '../types/telemetry';
+import { RefreshCw, RotateCcw, Settings2, SlidersHorizontal } from 'lucide-react';
 
 interface HardwareVisualizerProps {
   snapshot: HardwareSnapshot;
+  config: HardwareConfig;
   showSanitaryChamber: boolean;
   connectionState: ConnectionState;
   demoMode: boolean;
   onApplyMetalThreshold: (threshold: number) => void;
+  onApplyHardwareConfig: (nextConfig: HardwareConfig) => void;
+  onResetHardwareConfig: () => void;
   onRequestSensorRead: () => void;
 }
 
@@ -105,12 +114,12 @@ const SingleServoDial: React.FC<SingleServoDialProps> = ({
         />
 
         {/* Target Markers */}
-        {targets.map((t) => {
+        {targets.map((t, idx) => {
           const outer = angleToCoords(t.deg, radius + 17);
           const dot = angleToCoords(t.deg, radius);
           const isCurrent = Math.abs(angle - t.deg) <= 5;
           return (
-            <g key={t.deg}>
+            <g key={`${t.label}-${t.deg}-${idx}`}>
               {isCurrent && (
                 <motion.circle
                   cx={dot.x}
@@ -203,13 +212,17 @@ const SingleServoDial: React.FC<SingleServoDialProps> = ({
 
 export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
   snapshot,
+  config,
   showSanitaryChamber,
   connectionState,
   demoMode,
   onApplyMetalThreshold,
+  onApplyHardwareConfig,
+  onResetHardwareConfig,
   onRequestSensorRead,
 }) => {
   const [draftThreshold, setDraftThreshold] = useState<number>(snapshot.metalThreshold);
+  const [draftConfig, setDraftConfig] = useState<HardwareConfig>(config);
   const [openPlateAdc, setOpenPlateAdc] = useState<number | null>(null);
   const [bridgedPlateAdc, setBridgedPlateAdc] = useState<number | null>(null);
 
@@ -217,53 +230,60 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
     setDraftThreshold(snapshot.metalThreshold);
   }, [snapshot.metalThreshold]);
 
+  useEffect(() => {
+    setDraftConfig(config);
+  }, [config]);
+
   const servo1Targets: ServoTarget[] = [
-    { deg: 20, label: 'Wet', color: CATEGORY_META.WET.strokeHex },
+    { deg: config.s1Wet, label: 'Wet', color: CATEGORY_META.WET.strokeHex },
     ...(showSanitaryChamber
-      ? [{ deg: 55, label: 'Sanitary', color: CATEGORY_META.SANITARY.strokeHex }]
+      ? [{ deg: config.s1Sanitary, label: 'Sanitary', color: CATEGORY_META.SANITARY.strokeHex }]
       : []),
-    { deg: 90, label: 'Home', color: '#94A3B8' },
-    { deg: 160, label: 'Dry', color: CATEGORY_META.DRY.strokeHex },
+    { deg: config.s1Home, label: 'Home', color: '#94A3B8' },
+    { deg: config.s1DryPass, label: 'Dry', color: CATEGORY_META.DRY.strokeHex },
   ];
 
   const servo2Targets: ServoTarget[] = [
-    { deg: 30, label: 'Dry', color: CATEGORY_META.DRY.strokeHex },
-    { deg: 90, label: 'Home', color: '#94A3B8' },
-    { deg: 150, label: 'Metal', color: CATEGORY_META.METAL.strokeHex },
+    { deg: config.s2Dry, label: 'Dry', color: CATEGORY_META.DRY.strokeHex },
+    { deg: config.s2Home, label: 'Home', color: '#94A3B8' },
+    { deg: config.s2Metal, label: 'Metal', color: CATEGORY_META.METAL.strokeHex },
   ];
 
   const servo3Targets: ServoTarget[] = [
-    { deg: 90, label: 'Home', color: '#94A3B8' },
-    { deg: 150, label: 'Wet', color: CATEGORY_META.WET.strokeHex },
+    { deg: config.s3Home, label: 'Home', color: '#94A3B8' },
+    { deg: config.s3Wet, label: 'Wet', color: CATEGORY_META.WET.strokeHex },
   ];
 
   const servo1Color =
-    snapshot.servo1Angle <= 40
+    Math.abs(snapshot.servo1Angle - config.s1Wet) <= 8
       ? CATEGORY_META.WET.strokeHex
-      : snapshot.servo1Angle <= 72
+      : showSanitaryChamber && Math.abs(snapshot.servo1Angle - config.s1Sanitary) <= 8
       ? CATEGORY_META.SANITARY.strokeHex
-      : snapshot.servo1Angle >= 120
+      : Math.abs(snapshot.servo1Angle - config.s1DryPass) <= 8
       ? CATEGORY_META.DRY.strokeHex
       : '#38BDF8';
 
   const servo2Color =
-    snapshot.servo2Angle <= 55
+    Math.abs(snapshot.servo2Angle - config.s2Dry) <= 8
       ? CATEGORY_META.DRY.strokeHex
-      : snapshot.servo2Angle >= 125
+      : Math.abs(snapshot.servo2Angle - config.s2Metal) <= 8
       ? CATEGORY_META.METAL.strokeHex
       : '#38BDF8';
 
   const servo3Color =
-    snapshot.servo3Angle >= 125
+    Math.abs(snapshot.servo3Angle - config.s3Wet) <= 8
       ? CATEGORY_META.WET.strokeHex
       : '#38BDF8';
 
+  const distScaleMax = Math.max(30, config.maxDistanceCm + 10);
   const distancePct =
     snapshot.distanceCm !== null
-      ? Math.max(0, Math.min(100, Math.round((snapshot.distanceCm / 30) * 100)))
+      ? Math.max(0, Math.min(100, Math.round((snapshot.distanceCm / distScaleMax) * 100)))
       : 0;
   const isWithinTrigger =
-    snapshot.distanceCm !== null && snapshot.distanceCm >= 4 && snapshot.distanceCm <= 12;
+    snapshot.distanceCm !== null &&
+    snapshot.distanceCm >= config.minDistanceCm &&
+    snapshot.distanceCm <= config.maxDistanceCm;
 
   const metalAdcPct =
     snapshot.metalAdc !== null
@@ -287,6 +307,60 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
     openPlateAdc !== null && bridgedPlateAdc !== null && bridgedPlateAdc > openPlateAdc
       ? Math.round((openPlateAdc + bridgedPlateAdc) / 2)
       : null;
+
+  const updateAngleField = (field: keyof HardwareConfig, rawValue: string) => {
+    const parsed = Number.parseInt(rawValue, 10);
+    if (Number.isNaN(parsed)) return;
+    const clamped = Math.max(0, Math.min(180, parsed));
+    setDraftConfig((prev) => ({ ...prev, [field]: clamped }));
+  };
+
+  const updateDistanceField = (field: 'minDistanceCm' | 'maxDistanceCm', rawValue: string) => {
+    const parsed = Number.parseInt(rawValue, 10);
+    if (Number.isNaN(parsed)) return;
+    setDraftConfig((prev) => {
+      if (field === 'minDistanceCm') {
+        const minD = Math.max(2, Math.min(150, parsed));
+        return {
+          ...prev,
+          minDistanceCm: minD,
+          maxDistanceCm: Math.max(minD, prev.maxDistanceCm),
+        };
+      }
+      const maxD = Math.max(2, Math.min(200, parsed));
+      return {
+        ...prev,
+        maxDistanceCm: maxD,
+        minDistanceCm: Math.min(prev.minDistanceCm, maxD),
+      };
+    });
+  };
+
+  const isConfigModified =
+    draftConfig.minDistanceCm !== config.minDistanceCm ||
+    draftConfig.maxDistanceCm !== config.maxDistanceCm ||
+    draftConfig.s1Wet !== config.s1Wet ||
+    draftConfig.s1Home !== config.s1Home ||
+    draftConfig.s1DryPass !== config.s1DryPass ||
+    draftConfig.s1Sanitary !== config.s1Sanitary ||
+    draftConfig.s2Dry !== config.s2Dry ||
+    draftConfig.s2Home !== config.s2Home ||
+    draftConfig.s2Metal !== config.s2Metal ||
+    draftConfig.s3Home !== config.s3Home ||
+    draftConfig.s3Wet !== config.s3Wet;
+
+  const isDefaultConfig =
+    config.minDistanceCm === DEFAULT_HARDWARE_CONFIG.minDistanceCm &&
+    config.maxDistanceCm === DEFAULT_HARDWARE_CONFIG.maxDistanceCm &&
+    config.s1Wet === DEFAULT_HARDWARE_CONFIG.s1Wet &&
+    config.s1Home === DEFAULT_HARDWARE_CONFIG.s1Home &&
+    config.s1DryPass === DEFAULT_HARDWARE_CONFIG.s1DryPass &&
+    config.s1Sanitary === DEFAULT_HARDWARE_CONFIG.s1Sanitary &&
+    config.s2Dry === DEFAULT_HARDWARE_CONFIG.s2Dry &&
+    config.s2Home === DEFAULT_HARDWARE_CONFIG.s2Home &&
+    config.s2Metal === DEFAULT_HARDWARE_CONFIG.s2Metal &&
+    config.s3Home === DEFAULT_HARDWARE_CONFIG.s3Home &&
+    config.s3Wet === DEFAULT_HARDWARE_CONFIG.s3Wet;
 
   return (
     <motion.div
@@ -335,7 +409,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
           angle={snapshot.servo1Angle}
           targets={servo1Targets}
           activeColor={servo1Color}
-          pulseActive={isSortingOrDetected && snapshot.servo1Angle !== 90}
+          pulseActive={isSortingOrDetected && snapshot.servo1Angle !== config.s1Home}
         />
         <SingleServoDial
           title="Servo 2 · Metal / Dry"
@@ -344,7 +418,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
           targets={servo2Targets}
           activeColor={servo2Color}
           pulseActive={
-            (snapshot.stage === 'CHECKING_METAL' || snapshot.servo2Angle !== 90) &&
+            (snapshot.stage === 'CHECKING_METAL' || snapshot.servo2Angle !== config.s2Home) &&
             isSortingOrDetected
           }
         />
@@ -354,7 +428,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
           angle={snapshot.servo3Angle}
           targets={servo3Targets}
           activeColor={servo3Color}
-          pulseActive={snapshot.servo3Angle !== 90 && isSortingOrDetected}
+          pulseActive={snapshot.servo3Angle !== config.s3Home && isSortingOrDetected}
         />
       </div>
 
@@ -371,7 +445,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
               <span className="font-mono tabular-nums text-white font-semibold">
                 {snapshot.distanceCm !== null ? `${snapshot.distanceCm} cm` : '-- cm'}{' '}
                 <span className="font-normal text-slate-400">
-                  ({isWithinTrigger ? 'Trigger 4–12 cm' : 'Window 4–12 cm'})
+                  ({isWithinTrigger ? 'Trigger' : 'Window'} {config.minDistanceCm}–{config.maxDistanceCm} cm)
                 </span>
               </span>
             </div>
@@ -634,6 +708,219 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
             >
               Apply Threshold
             </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Servo Angles & Ultrasonic Trigger Distance Settings */}
+      <div className="pt-4 border-t border-slate-800/80 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+              <Settings2 className="w-3.5 h-3.5 text-sky-400" />
+              <span>Servo Angles & Ultrasonic Trigger Settings</span>
+            </div>
+            <p className="text-xs text-slate-400">
+              Customize target angles (0–180°) for each servo and the HC-SR04 trigger distance window (cm). Saved locally and synced to Arduino when connected.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={isDefaultConfig && !isConfigModified}
+              onClick={() => {
+                setDraftConfig(DEFAULT_HARDWARE_CONFIG);
+                onResetHardwareConfig();
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-800/80 border border-slate-700 rounded-md hover:bg-slate-700 disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Reset Defaults
+            </button>
+            <button
+              type="button"
+              onClick={() => onApplyHardwareConfig(draftConfig)}
+              className="px-3 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 rounded-md hover:bg-sky-300 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {isConnectedOrDemo ? 'Apply & Sync to Arduino' : 'Save Settings'}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+          {/* Ultrasonic Trigger Distance Window */}
+          <div className="bg-[#060913] border border-slate-800 rounded-lg p-3 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-sky-300">Ultrasonic Trigger</span>
+              <span className="font-mono text-[11px] text-slate-400">D6 / D7</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-[11px] text-slate-400 space-y-1">
+                <span>Min Dist (cm)</span>
+                <input
+                  aria-label="Minimum trigger distance in cm"
+                  type="number"
+                  min={2}
+                  max={150}
+                  value={draftConfig.minDistanceCm}
+                  onChange={(e) => updateDistanceField('minDistanceCm', e.target.value)}
+                  className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
+                />
+              </label>
+              <label className="text-[11px] text-slate-400 space-y-1">
+                <span>Max Trigger (cm)</span>
+                <input
+                  aria-label="Maximum trigger distance in cm"
+                  type="number"
+                  min={2}
+                  max={200}
+                  value={draftConfig.maxDistanceCm}
+                  onChange={(e) => updateDistanceField('maxDistanceCm', e.target.value)}
+                  className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Servo 1 Angles (Pin D9) */}
+          <div className="bg-[#060913] border border-slate-800 rounded-lg p-3 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-emerald-300">Servo 1 · Main</span>
+              <span className="font-mono text-[11px] text-slate-400">Pin D9</span>
+            </div>
+            <div className={`grid ${showSanitaryChamber ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'} gap-2`}>
+              <label className="text-[11px] text-slate-400 space-y-1">
+                <span>Wet (°)</span>
+                <input
+                  aria-label="Servo 1 Wet angle"
+                  type="number"
+                  min={0}
+                  max={180}
+                  value={draftConfig.s1Wet}
+                  onChange={(e) => updateAngleField('s1Wet', e.target.value)}
+                  className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
+                />
+              </label>
+              <label className="text-[11px] text-slate-400 space-y-1">
+                <span>Home (°)</span>
+                <input
+                  aria-label="Servo 1 Home angle"
+                  type="number"
+                  min={0}
+                  max={180}
+                  value={draftConfig.s1Home}
+                  onChange={(e) => updateAngleField('s1Home', e.target.value)}
+                  className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
+                />
+              </label>
+              <label className="text-[11px] text-slate-400 space-y-1">
+                <span>Dry Pass (°)</span>
+                <input
+                  aria-label="Servo 1 Dry Pass angle"
+                  type="number"
+                  min={0}
+                  max={180}
+                  value={draftConfig.s1DryPass}
+                  onChange={(e) => updateAngleField('s1DryPass', e.target.value)}
+                  className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
+                />
+              </label>
+              {showSanitaryChamber && (
+                <label className="text-[11px] text-slate-400 space-y-1">
+                  <span>Sanitary (°)</span>
+                  <input
+                    aria-label="Servo 1 Sanitary angle"
+                    type="number"
+                    min={0}
+                    max={180}
+                    value={draftConfig.s1Sanitary}
+                    onChange={(e) => updateAngleField('s1Sanitary', e.target.value)}
+                    className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
+                  />
+                </label>
+              )}
+            </div>
+          </div>
+
+          {/* Servo 2 Angles (Pin D10) */}
+          <div className="bg-[#060913] border border-slate-800 rounded-lg p-3 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-amber-300">Servo 2 · Metal/Dry</span>
+              <span className="font-mono text-[11px] text-slate-400">Pin D10</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <label className="text-[11px] text-slate-400 space-y-1">
+                <span>Dry (°)</span>
+                <input
+                  aria-label="Servo 2 Dry angle"
+                  type="number"
+                  min={0}
+                  max={180}
+                  value={draftConfig.s2Dry}
+                  onChange={(e) => updateAngleField('s2Dry', e.target.value)}
+                  className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
+                />
+              </label>
+              <label className="text-[11px] text-slate-400 space-y-1">
+                <span>Home (°)</span>
+                <input
+                  aria-label="Servo 2 Home angle"
+                  type="number"
+                  min={0}
+                  max={180}
+                  value={draftConfig.s2Home}
+                  onChange={(e) => updateAngleField('s2Home', e.target.value)}
+                  className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
+                />
+              </label>
+              <label className="text-[11px] text-slate-400 space-y-1">
+                <span>Metal (°)</span>
+                <input
+                  aria-label="Servo 2 Metal angle"
+                  type="number"
+                  min={0}
+                  max={180}
+                  value={draftConfig.s2Metal}
+                  onChange={(e) => updateAngleField('s2Metal', e.target.value)}
+                  className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Servo 3 Angles (Pin D8) */}
+          <div className="bg-[#060913] border border-slate-800 rounded-lg p-3 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-sky-300">Servo 3 · Wet Side</span>
+              <span className="font-mono text-[11px] text-slate-400">Pin D8</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-[11px] text-slate-400 space-y-1">
+                <span>Home (°)</span>
+                <input
+                  aria-label="Servo 3 Home angle"
+                  type="number"
+                  min={0}
+                  max={180}
+                  value={draftConfig.s3Home}
+                  onChange={(e) => updateAngleField('s3Home', e.target.value)}
+                  className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
+                />
+              </label>
+              <label className="text-[11px] text-slate-400 space-y-1">
+                <span>Wet (°)</span>
+                <input
+                  aria-label="Servo 3 Wet angle"
+                  type="number"
+                  min={0}
+                  max={180}
+                  value={draftConfig.s3Wet}
+                  onChange={(e) => updateAngleField('s3Wet', e.target.value)}
+                  className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0B1120] border border-slate-700 rounded text-slate-100"
+                />
+              </label>
+            </div>
           </div>
         </div>
       </div>

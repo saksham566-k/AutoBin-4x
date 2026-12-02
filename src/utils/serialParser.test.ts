@@ -120,7 +120,45 @@ function runTests() {
   assert.equal(testLine.eventCategory, 'METAL');
   assert.equal(testLine.isTestSource, true);
 
-  // 10. Verify standalone HTML output & inline script syntax check
+  // 10. Verify runtime Servo Angle & Trigger Distance configuration parsing
+  const distAck = parseSerialLine('ACK:DIST_RANGE=3,18');
+  assert.deepEqual(distAck.configPatch, { minDistanceCm: 3, maxDistanceCm: 18 });
+
+  const s1Ack = parseSerialLine('ACK:S1_ANGLES=25,90,155,60');
+  assert.deepEqual(s1Ack.configPatch, {
+    s1Wet: 25,
+    s1Home: 90,
+    s1DryPass: 155,
+    s1Sanitary: 60,
+  });
+
+  const s2Ack = parseSerialLine('ACK:S2_ANGLES=35,95,145');
+  assert.deepEqual(s2Ack.configPatch, { s2Dry: 35, s2Home: 95, s2Metal: 145 });
+
+  const s3Ack = parseSerialLine('ACK:S3_ANGLES=85,155');
+  assert.deepEqual(s3Ack.configPatch, { s3Home: 85, s3Wet: 155 });
+
+  const cfgLine = parseSerialLine('CFG:DIST=4,12|S1=20,90,160,55|S2=30,90,150|S3=90,150');
+  assert.deepEqual(cfgLine.configPatch, {
+    minDistanceCm: 4,
+    maxDistanceCm: 12,
+    s1Wet: 20,
+    s1Home: 90,
+    s1DryPass: 160,
+    s1Sanitary: 55,
+    s2Dry: 30,
+    s2Home: 90,
+    s2Metal: 150,
+    s3Home: 90,
+    s3Wet: 150,
+  });
+
+  const bootInfo = parseSerialLine('INFO:BOOT|MODE=WITBLOX_AI_D4_D5_METAL_A1|THR=60');
+  assert.equal(bootInfo.isBootInfo, true);
+  assert.equal(bootInfo.metalThreshold, 60);
+  assert.equal(bootInfo.stage, 'IDLE');
+
+  // 11. Verify standalone HTML output & inline script syntax check
   const standalone = generateStandaloneHtml();
   assert.ok(standalone.includes('WitBlox AI Vision'), 'Standalone HTML includes WitBlox AI UI');
   assert.ok(standalone.includes('Two-Plate Metal Contact'), 'Standalone HTML includes Metal A1 UI');
@@ -128,13 +166,14 @@ function runTests() {
   assert.ok(scriptMatch && scriptMatch[1], 'Standalone HTML contains script block');
   new Function(scriptMatch[1]); // Throws SyntaxError if standalone JS has any syntax error
 
-  // 11. Verify React <App /> renders without throwing
+  // 12. Verify React <App /> renders without throwing
   const ssrHtml = renderToString(React.createElement(App));
   assert.ok(ssrHtml.includes('Auto Bin 4x'));
   assert.ok(ssrHtml.includes('WitBlox AI Vision Inputs'));
   assert.ok(ssrHtml.includes('Two-Plate Metal Contact'));
+  assert.ok(ssrHtml.includes('Servo Angles &amp; Ultrasonic Trigger Settings'));
 
-  console.log('All 11 Auto Bin 4x integration tests passed!');
+  console.log('All 12 Auto Bin 4x integration tests passed!');
 }
 
 runTests();

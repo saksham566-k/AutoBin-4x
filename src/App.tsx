@@ -4,6 +4,8 @@ import {
   CATEGORY_META,
   ChamberCounts,
   ConnectionState,
+  DEFAULT_HARDWARE_CONFIG,
+  HardwareConfig,
   HardwareSnapshot,
   SegregationEvent,
   SerialLogEntry,
@@ -27,6 +29,8 @@ import {
 
 type ActiveTab = 'monitor' | 'sketch' | 'setup';
 
+const HW_CONFIG_STORAGE_KEY = 'auto_bin_4x_hw_config_v1';
+
 const INITIAL_COUNTS: ChamberCounts = {
   METAL: 0,
   DRY: 0,
@@ -34,8 +38,75 @@ const INITIAL_COUNTS: ChamberCounts = {
   SANITARY: 0,
 };
 
+function sanitizeHardwareConfig(raw: Partial<HardwareConfig>): HardwareConfig {
+  const clampAngle = (v: unknown, fallback: number) => {
+    const n = typeof v === 'number' ? Math.round(v) : fallback;
+    return Number.isFinite(n) ? Math.max(0, Math.min(180, n)) : fallback;
+  };
+  const minD =
+    typeof raw.minDistanceCm === 'number' && Number.isFinite(raw.minDistanceCm)
+      ? Math.max(2, Math.min(150, Math.round(raw.minDistanceCm)))
+      : DEFAULT_HARDWARE_CONFIG.minDistanceCm;
+  const maxDRaw =
+    typeof raw.maxDistanceCm === 'number' && Number.isFinite(raw.maxDistanceCm)
+      ? Math.max(2, Math.min(200, Math.round(raw.maxDistanceCm)))
+      : DEFAULT_HARDWARE_CONFIG.maxDistanceCm;
+
+  return {
+    minDistanceCm: minD,
+    maxDistanceCm: Math.max(minD, maxDRaw),
+    s1Wet: clampAngle(raw.s1Wet, DEFAULT_HARDWARE_CONFIG.s1Wet),
+    s1Home: clampAngle(raw.s1Home, DEFAULT_HARDWARE_CONFIG.s1Home),
+    s1DryPass: clampAngle(raw.s1DryPass, DEFAULT_HARDWARE_CONFIG.s1DryPass),
+    s1Sanitary: clampAngle(raw.s1Sanitary, DEFAULT_HARDWARE_CONFIG.s1Sanitary),
+    s2Dry: clampAngle(raw.s2Dry, DEFAULT_HARDWARE_CONFIG.s2Dry),
+    s2Home: clampAngle(raw.s2Home, DEFAULT_HARDWARE_CONFIG.s2Home),
+    s2Metal: clampAngle(raw.s2Metal, DEFAULT_HARDWARE_CONFIG.s2Metal),
+    s3Home: clampAngle(raw.s3Home, DEFAULT_HARDWARE_CONFIG.s3Home),
+    s3Wet: clampAngle(raw.s3Wet, DEFAULT_HARDWARE_CONFIG.s3Wet),
+  };
+}
+
+function loadSavedHardwareConfig(): HardwareConfig {
+  if (typeof window === 'undefined') return DEFAULT_HARDWARE_CONFIG;
+  try {
+    const raw = window.localStorage.getItem(HW_CONFIG_STORAGE_KEY);
+    if (!raw) return DEFAULT_HARDWARE_CONFIG;
+    return sanitizeHardwareConfig(JSON.parse(raw) as Partial<HardwareConfig>);
+  } catch {
+    return DEFAULT_HARDWARE_CONFIG;
+  }
+}
+
+function saveHardwareConfig(cfg: HardwareConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(HW_CONFIG_STORAGE_KEY, JSON.stringify(cfg));
+  } catch {
+    // Ignore storage quota / iframe restrictions
+  }
+}
+
+function configsEqual(a: HardwareConfig, b: HardwareConfig): boolean {
+  return (
+    a.minDistanceCm === b.minDistanceCm &&
+    a.maxDistanceCm === b.maxDistanceCm &&
+    a.s1Wet === b.s1Wet &&
+    a.s1Home === b.s1Home &&
+    a.s1DryPass === b.s1DryPass &&
+    a.s1Sanitary === b.s1Sanitary &&
+    a.s2Dry === b.s2Dry &&
+    a.s2Home === b.s2Home &&
+    a.s2Metal === b.s2Metal &&
+    a.s3Home === b.s3Home &&
+    a.s3Wet === b.s3Wet
+  );
+}
+
 const INITIAL_SNAPSHOT: HardwareSnapshot = {
   distanceCm: null,
+  minDistanceCm: DEFAULT_HARDWARE_CONFIG.minDistanceCm,
+  maxDistanceCm: DEFAULT_HARDWARE_CONFIG.maxDistanceCm,
   aiDryActive: null,
   aiWetActive: null,
   aiClassification: 'NONE',
@@ -79,7 +150,18 @@ export default function App() {
   const [showSanitaryChamber, setShowSanitaryChamber] = useState<boolean>(false);
 
   const [counts, setCounts] = useState<ChamberCounts>(INITIAL_COUNTS);
-  const [snapshot, setSnapshot] = useState<HardwareSnapshot>(INITIAL_SNAPSHOT);
+  const [hardwareConfig, setHardwareConfig] = useState<HardwareConfig>(loadSavedHardwareConfig);
+  const [snapshot, setSnapshot] = useState<HardwareSnapshot>(() => {
+    const saved = loadSavedHardwareConfig();
+    return {
+      ...INITIAL_SNAPSHOT,
+      minDistanceCm: saved.minDistanceCm,
+      maxDistanceCm: saved.maxDistanceCm,
+      servo1Angle: saved.s1Home,
+      servo2Angle: saved.s2Home,
+      servo3Angle: saved.s3Home,
+    };
+  });
   const [events, setEvents] = useState<SegregationEvent[]>([]);
   const [serialLogs, setSerialLogs] = useState<SerialLogEntry[]>([]);
   const [recentFlashCategory, setRecentFlashCategory] = useState<WasteCategory | null>(null);
@@ -90,13 +172,18 @@ export default function App() {
   const writerRef = useRef<WritableStreamDefaultWriter<Uint8Array> | null>(null);
   const pipeAbortRef = useRef<AbortController | null>(null);
   const keepReadingRef = useRef<boolean>(false);
-  const snapshotRef = useRef<HardwareSnapshot>(INITIAL_SNAPSHOT);
+  const snapshotRef = useRef<HardwareSnapshot>(snapshot);
+  const configRef = useRef<HardwareConfig>(hardwareConfig);
   const flashTimerRef = useRef<number | null>(null);
   const demoTimersRef = useRef<number[]>([]);
 
   useEffect(() => {
     snapshotRef.current = snapshot;
   }, [snapshot]);
+
+  useEffect(() => {
+    configRef.current = hardwareConfig;
+  }, [hardwareConfig]);
 
   const appendSerialLog = useCallback(
     (direction: 'rx' | 'tx' | 'sys', text: string, category?: WasteCategory | 'ERROR') => {
@@ -135,20 +222,69 @@ export default function App() {
       );
 
       if (parsed.isResetAck) {
+        const cfg = configRef.current;
         setCounts(INITIAL_COUNTS);
         setEvents([]);
         setSnapshot((prev) => ({
           ...INITIAL_SNAPSHOT,
+          minDistanceCm: cfg.minDistanceCm,
+          maxDistanceCm: cfg.maxDistanceCm,
+          servo1Angle: cfg.s1Home,
+          servo2Angle: cfg.s2Home,
+          servo3Angle: cfg.s3Home,
           metalThreshold: prev.metalThreshold,
         }));
         setLatestAlertText('Arduino acknowledged counter and state reset.');
         return;
       }
 
+      if (parsed.isBootInfo && source === 'arduino' && !configsEqual(configRef.current, DEFAULT_HARDWARE_CONFIG)) {
+        const cfg = configRef.current;
+        window.setTimeout(() => {
+          if (!writerRef.current) return;
+          const encoder = new TextEncoder();
+          const cmds = [
+            `SET_DIST_RANGE:${cfg.minDistanceCm},${cfg.maxDistanceCm}`,
+            `SET_S1_ANGLES:${cfg.s1Wet},${cfg.s1Home},${cfg.s1DryPass},${cfg.s1Sanitary}`,
+            `SET_S2_ANGLES:${cfg.s2Dry},${cfg.s2Home},${cfg.s2Metal}`,
+            `SET_S3_ANGLES:${cfg.s3Home},${cfg.s3Wet}`,
+          ];
+          void (async () => {
+            for (const c of cmds) {
+              if (!writerRef.current) break;
+              try {
+                await writerRef.current.write(encoder.encode(`${c}\n`));
+                appendSerialLog('tx', c);
+              } catch {
+                break;
+              }
+            }
+          })();
+        }, 180);
+      }
+
+      if (parsed.configPatch && !trimmed.toUpperCase().startsWith('CFG:')) {
+        setHardwareConfig((prev) => {
+          const merged = sanitizeHardwareConfig({ ...prev, ...parsed.configPatch });
+          saveHardwareConfig(merged);
+          return merged;
+        });
+      }
+
       setSnapshot((prev) => {
         const next: HardwareSnapshot = {
           ...prev,
           distanceCm: parsed.distanceCm !== undefined ? parsed.distanceCm : prev.distanceCm,
+          minDistanceCm:
+            parsed.configPatch?.minDistanceCm !== undefined &&
+            !trimmed.toUpperCase().startsWith('CFG:')
+              ? parsed.configPatch.minDistanceCm
+              : prev.minDistanceCm,
+          maxDistanceCm:
+            parsed.configPatch?.maxDistanceCm !== undefined &&
+            !trimmed.toUpperCase().startsWith('CFG:')
+              ? parsed.configPatch.maxDistanceCm
+              : prev.maxDistanceCm,
           aiDryActive: parsed.aiDryActive !== undefined ? parsed.aiDryActive : prev.aiDryActive,
           aiWetActive: parsed.aiWetActive !== undefined ? parsed.aiWetActive : prev.aiWetActive,
           aiClassification:
@@ -288,12 +424,15 @@ export default function App() {
       demoTimersRef.current.forEach((id) => window.clearTimeout(id));
       demoTimersRef.current = [];
 
-      const dist = 5 + Math.floor(Math.random() * 5);
+      const cfg = configRef.current;
+      const span = Math.max(0, cfg.maxDistanceCm - cfg.minDistanceCm);
+      const dist = cfg.minDistanceCm + Math.floor(Math.random() * (span + 1));
       const thr = snapshotRef.current.metalThreshold;
-      const meta = CATEGORY_META[category];
-      const s1 = meta.servo1Target;
-      const s2 = meta.servo2Target;
-      const s3 = meta.servo3Target;
+
+      const s1Target = category === 'SANITARY' ? cfg.s1Sanitary : cfg.s1Home;
+      const s2Target =
+        category === 'METAL' ? cfg.s2Metal : category === 'DRY' ? cfg.s2Dry : cfg.s2Home;
+      const s3Target = category === 'WET' ? cfg.s3Wet : cfg.s3Home;
 
       handleIncomingLine(`SENSOR:DIST=${dist}`, 'demo');
       handleIncomingLine('STAGE:CHECKING_AI', 'demo');
@@ -301,24 +440,32 @@ export default function App() {
       const t1 = window.setTimeout(() => {
         if (category === 'WET') {
           handleIncomingLine('AI:DRY=0|WET=1|CLASS=WET|VALID=VALID', 'demo');
-          // Move main Servo 1 (D9) to 20° Wet while D10 & D8 stay Homed at 90°
-          handleIncomingLine('SERVO:S1=20|S2=90|S3=90', 'demo');
+          handleIncomingLine(
+            `SERVO:S1=${cfg.s1Wet}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`,
+            'demo'
+          );
         } else if (category === 'SANITARY') {
           handleIncomingLine('AI:DRY=0|WET=0|CLASS=NONE|VALID=VALID', 'demo');
         } else {
           handleIncomingLine('AI:DRY=1|WET=0|CLASS=DRY|VALID=VALID', 'demo');
-          // Move main Servo 1 (D9) to 160° Dry Pass while D10 & D8 stay Homed at 90°
-          handleIncomingLine('SERVO:S1=160|S2=90|S3=90', 'demo');
+          handleIncomingLine(
+            `SERVO:S1=${cfg.s1DryPass}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`,
+            'demo'
+          );
         }
       }, 300);
 
       const t1b = window.setTimeout(() => {
         if (category === 'WET') {
-          // Return main Servo 1 (D9) to Home (90°) BEFORE Servo 3 (D8) moves
-          handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo');
+          handleIncomingLine(
+            `SERVO:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`,
+            'demo'
+          );
         } else if (category === 'METAL' || category === 'DRY') {
-          // Return main Servo 1 (D9) to Home (90°) BEFORE Servo 2 (D10) moves
-          handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo');
+          handleIncomingLine(
+            `SERVO:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`,
+            'demo'
+          );
           handleIncomingLine('STAGE:CHECKING_METAL', 'demo');
         }
       }, 2100);
@@ -328,33 +475,36 @@ export default function App() {
           const highAdc = Math.min(1020, Math.max(thr + 120, 420 + Math.floor(Math.random() * 480)));
           handleIncomingLine(`METAL:ADC=${highAdc}|THR=${thr}|CONTACT=1|LATCHED=1`, 'demo');
           handleIncomingLine(
-            `EVENT:METAL|DIST:${dist}|AI:DRY|VALID:VALID|METAL_ADC:${highAdc}|METAL:1|S1:${s1}|S2:${s2}|S3:${s3}`,
+            `EVENT:METAL|DIST:${dist}|AI:DRY|VALID:VALID|METAL_ADC:${highAdc}|METAL:1|S1:${s1Target}|S2:${s2Target}|S3:${s3Target}`,
             'demo'
           );
         } else if (category === 'DRY') {
           const lowAdc = 10 + Math.floor(Math.random() * 25);
           handleIncomingLine(`METAL:ADC=${lowAdc}|THR=${thr}|CONTACT=0|LATCHED=0`, 'demo');
           handleIncomingLine(
-            `EVENT:DRY|DIST:${dist}|AI:DRY|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1}|S2:${s2}|S3:${s3}`,
+            `EVENT:DRY|DIST:${dist}|AI:DRY|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1Target}|S2:${s2Target}|S3:${s3Target}`,
             'demo'
           );
         } else if (category === 'WET') {
           const lowAdc = 10 + Math.floor(Math.random() * 25);
           handleIncomingLine(
-            `EVENT:WET|DIST:${dist}|AI:WET|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1}|S2:${s2}|S3:${s3}`,
+            `EVENT:WET|DIST:${dist}|AI:WET|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1Target}|S2:${s2Target}|S3:${s3Target}`,
             'demo'
           );
         } else {
           const lowAdc = 10 + Math.floor(Math.random() * 25);
           handleIncomingLine(
-            `EVENT:SANITARY|DIST:${dist}|AI:NONE|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1}|S2:${s2}|S3:${s3}`,
+            `EVENT:SANITARY|DIST:${dist}|AI:NONE|VALID:VALID|METAL_ADC:${lowAdc}|METAL:0|S1:${s1Target}|S2:${s2Target}|S3:${s3Target}`,
             'demo'
           );
         }
       }, 3100);
 
       const t3 = window.setTimeout(() => {
-        handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo');
+        handleIncomingLine(
+          `SERVO:HOME:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`,
+          'demo'
+        );
         handleIncomingLine('STAGE:IDLE', 'demo');
         handleIncomingLine('Ready for next object...', 'demo');
       }, 4500);
@@ -559,8 +709,14 @@ export default function App() {
     if (demoMode) {
       appendSerialLog('tx', clean);
       const upper = clean.toUpperCase();
+      const cfg = configRef.current;
       if (upper === 'PING') {
         handleIncomingLine('ACK:PONG|AUTO_BIN_4X_WITBLOX_A1', 'demo');
+      } else if (upper === 'GET_CONFIG') {
+        handleIncomingLine(
+          `CFG:DIST=${cfg.minDistanceCm},${cfg.maxDistanceCm}|S1=${cfg.s1Wet},${cfg.s1Home},${cfg.s1DryPass},${cfg.s1Sanitary}|S2=${cfg.s2Dry},${cfg.s2Home},${cfg.s2Metal}|S3=${cfg.s3Home},${cfg.s3Wet}`,
+          'demo'
+        );
       } else if (upper === 'READ_SENSORS') {
         const adc = 38 + Math.floor(Math.random() * 25);
         handleIncomingLine('AI:DRY=0|WET=0|CLASS=UNKNOWN|VALID=IDLE', 'demo');
@@ -573,78 +729,134 @@ export default function App() {
         if (!Number.isNaN(val) && val >= 10 && val <= 1000) {
           handleIncomingLine(`ACK:THRESHOLD=${val}`, 'demo');
         }
+      } else if (upper.startsWith('SET_DIST_RANGE:')) {
+        const parts = upper.slice(15).split(',').map((s) => Number.parseInt(s.trim(), 10));
+        if (parts.length >= 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
+          handleIncomingLine(`ACK:DIST_RANGE=${parts[0]},${parts[1]}`, 'demo');
+        }
+      } else if (upper.startsWith('SET_S1_ANGLES:')) {
+        const parts = upper.slice(14).split(',').map((s) => Number.parseInt(s.trim(), 10));
+        if (parts.length >= 3 && parts.every((n) => !Number.isNaN(n))) {
+          handleIncomingLine(
+            `ACK:S1_ANGLES=${parts[0]},${parts[1]},${parts[2]},${parts[3] ?? cfg.s1Sanitary}`,
+            'demo'
+          );
+        }
+      } else if (upper.startsWith('SET_S2_ANGLES:')) {
+        const parts = upper.slice(14).split(',').map((s) => Number.parseInt(s.trim(), 10));
+        if (parts.length >= 3 && parts.every((n) => !Number.isNaN(n))) {
+          handleIncomingLine(`ACK:S2_ANGLES=${parts[0]},${parts[1]},${parts[2]}`, 'demo');
+        }
+      } else if (upper.startsWith('SET_S3_ANGLES:')) {
+        const parts = upper.slice(14).split(',').map((s) => Number.parseInt(s.trim(), 10));
+        if (parts.length >= 2 && parts.every((n) => !Number.isNaN(n))) {
+          handleIncomingLine(`ACK:S3_ANGLES=${parts[0]},${parts[1]}`, 'demo');
+        }
       } else if (upper === 'TEST_S1') {
         demoTimersRef.current.forEach((id) => window.clearTimeout(id));
         demoTimersRef.current = [];
-        handleIncomingLine('SERVO:S1=20|S2=90|S3=90', 'demo');
-        const a = window.setTimeout(() => handleIncomingLine('SERVO:S1=160|S2=90|S3=90', 'demo'), 550);
-        const b = window.setTimeout(() => handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo'), 1150);
+        handleIncomingLine(`SERVO:S1=${cfg.s1Wet}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo');
+        const a = window.setTimeout(
+          () => handleIncomingLine(`SERVO:S1=${cfg.s1DryPass}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo'),
+          550
+        );
+        const b = window.setTimeout(
+          () => handleIncomingLine(`SERVO:HOME:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo'),
+          1150
+        );
         demoTimersRef.current.push(a, b);
       } else if (upper === 'TEST_S2') {
         demoTimersRef.current.forEach((id) => window.clearTimeout(id));
         demoTimersRef.current = [];
-        handleIncomingLine('SERVO:S1=90|S2=30|S3=90', 'demo');
-        const a = window.setTimeout(() => handleIncomingLine('SERVO:S1=90|S2=150|S3=90', 'demo'), 550);
-        const b = window.setTimeout(() => handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo'), 1150);
+        handleIncomingLine(`SERVO:S1=${cfg.s1Home}|S2=${cfg.s2Dry}|S3=${cfg.s3Home}`, 'demo');
+        const a = window.setTimeout(
+          () => handleIncomingLine(`SERVO:S1=${cfg.s1Home}|S2=${cfg.s2Metal}|S3=${cfg.s3Home}`, 'demo'),
+          550
+        );
+        const b = window.setTimeout(
+          () => handleIncomingLine(`SERVO:HOME:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo'),
+          1150
+        );
         demoTimersRef.current.push(a, b);
       } else if (upper === 'TEST_S3') {
         demoTimersRef.current.forEach((id) => window.clearTimeout(id));
         demoTimersRef.current = [];
-        handleIncomingLine('SERVO:S1=90|S2=90|S3=150', 'demo');
-        const a = window.setTimeout(() => handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo'), 750);
+        handleIncomingLine(`SERVO:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Wet}`, 'demo');
+        const a = window.setTimeout(
+          () => handleIncomingLine(`SERVO:HOME:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo'),
+          750
+        );
         demoTimersRef.current.push(a);
       } else if (upper === 'TEST_METAL') {
         demoTimersRef.current.forEach((id) => window.clearTimeout(id));
         demoTimersRef.current = [];
-        handleIncomingLine('SERVO:S1=160|S2=90|S3=90', 'demo');
-        const a = window.setTimeout(() => handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo'), 550);
+        handleIncomingLine(`SERVO:S1=${cfg.s1DryPass}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo');
+        const a = window.setTimeout(
+          () => handleIncomingLine(`SERVO:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo'),
+          550
+        );
         const b = window.setTimeout(
           () =>
             handleIncomingLine(
-              'EVENT:METAL|DIST:6|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:90|S2:150|S3:90|SOURCE:TEST',
+              `EVENT:METAL|DIST:${cfg.minDistanceCm}|AI:DRY|VALID:VALID|METAL_ADC:850|METAL:1|S1:${cfg.s1Home}|S2:${cfg.s2Metal}|S3:${cfg.s3Home}|SOURCE:TEST`,
               'demo'
             ),
           1050
         );
-        const c = window.setTimeout(() => handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo'), 2100);
+        const c = window.setTimeout(
+          () => handleIncomingLine(`SERVO:HOME:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo'),
+          2100
+        );
         demoTimersRef.current.push(a, b, c);
       } else if (upper === 'TEST_DRY') {
         demoTimersRef.current.forEach((id) => window.clearTimeout(id));
         demoTimersRef.current = [];
-        handleIncomingLine('SERVO:S1=160|S2=90|S3=90', 'demo');
-        const a = window.setTimeout(() => handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo'), 550);
+        handleIncomingLine(`SERVO:S1=${cfg.s1DryPass}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo');
+        const a = window.setTimeout(
+          () => handleIncomingLine(`SERVO:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo'),
+          550
+        );
         const b = window.setTimeout(
           () =>
             handleIncomingLine(
-              'EVENT:DRY|DIST:7|AI:DRY|VALID:VALID|METAL_ADC:20|METAL:0|S1:90|S2:30|S3:90|SOURCE:TEST',
+              `EVENT:DRY|DIST:${cfg.minDistanceCm}|AI:DRY|VALID:VALID|METAL_ADC:20|METAL:0|S1:${cfg.s1Home}|S2:${cfg.s2Dry}|S3:${cfg.s3Home}|SOURCE:TEST`,
               'demo'
             ),
           1050
         );
-        const c = window.setTimeout(() => handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo'), 2100);
+        const c = window.setTimeout(
+          () => handleIncomingLine(`SERVO:HOME:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo'),
+          2100
+        );
         demoTimersRef.current.push(a, b, c);
       } else if (upper === 'TEST_WET') {
         demoTimersRef.current.forEach((id) => window.clearTimeout(id));
         demoTimersRef.current = [];
-        handleIncomingLine('SERVO:S1=20|S2=90|S3=90', 'demo');
-        const a = window.setTimeout(() => handleIncomingLine('SERVO:S1=90|S2=90|S3=90', 'demo'), 550);
+        handleIncomingLine(`SERVO:S1=${cfg.s1Wet}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo');
+        const a = window.setTimeout(
+          () => handleIncomingLine(`SERVO:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo'),
+          550
+        );
         const b = window.setTimeout(
           () =>
             handleIncomingLine(
-              'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:90|S2:90|S3:150|SOURCE:TEST',
+              `EVENT:WET|DIST:${cfg.minDistanceCm}|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:${cfg.s1Home}|S2:${cfg.s2Home}|S3:${cfg.s3Wet}|SOURCE:TEST`,
               'demo'
             ),
           1050
         );
-        const c = window.setTimeout(() => handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo'), 2100);
+        const c = window.setTimeout(
+          () => handleIncomingLine(`SERVO:HOME:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo'),
+          2100
+        );
         demoTimersRef.current.push(a, b, c);
       } else if (upper === 'TEST_SANITARY') {
         handleIncomingLine(
-          'EVENT:SANITARY|DIST:6|AI:NONE|VALID:VALID|METAL_ADC:18|METAL:0|S1:55|S2:90|S3:90|SOURCE:TEST',
+          `EVENT:SANITARY|DIST:${cfg.minDistanceCm}|AI:NONE|VALID:VALID|METAL_ADC:18|METAL:0|S1:${cfg.s1Sanitary}|S2:${cfg.s2Home}|S3:${cfg.s3Home}|SOURCE:TEST`,
           'demo'
         );
       } else if (upper === 'HOME') {
-        handleIncomingLine('SERVO:HOME:S1=90|S2=90|S3=90', 'demo');
+        handleIncomingLine(`SERVO:HOME:S1=${cfg.s1Home}|S2=${cfg.s2Home}|S3=${cfg.s3Home}`, 'demo');
         handleIncomingLine('STAGE:IDLE', 'demo');
       } else if (upper === 'RESET') {
         handleIncomingLine('ACK:RESET', 'demo');
@@ -673,6 +885,45 @@ export default function App() {
     }
   };
 
+  const applyAndSyncHardwareConfig = async (rawNext: HardwareConfig, isReset = false) => {
+    const next = sanitizeHardwareConfig(rawNext);
+    setHardwareConfig(next);
+    saveHardwareConfig(next);
+
+    setSnapshot((prev) => ({
+      ...prev,
+      minDistanceCm: next.minDistanceCm,
+      maxDistanceCm: next.maxDistanceCm,
+      ...(prev.stage === 'IDLE'
+        ? {
+            servo1Angle: next.s1Home,
+            servo2Angle: next.s2Home,
+            servo3Angle: next.s3Home,
+          }
+        : {}),
+    }));
+
+    const summary = `Dist ${next.minDistanceCm}–${next.maxDistanceCm} cm · S1(${next.s1Wet}/${next.s1Home}/${next.s1DryPass}) · S2(${next.s2Dry}/${next.s2Home}/${next.s2Metal}) · S3(${next.s3Home}/${next.s3Wet})`;
+    setLatestAlertText(
+      isReset ? `Restored default angles & trigger range (${summary}).` : `Updated settings: ${summary}`
+    );
+
+    const commands = [
+      `SET_DIST_RANGE:${next.minDistanceCm},${next.maxDistanceCm}`,
+      `SET_S1_ANGLES:${next.s1Wet},${next.s1Home},${next.s1DryPass},${next.s1Sanitary}`,
+      `SET_S2_ANGLES:${next.s2Dry},${next.s2Home},${next.s2Metal}`,
+      `SET_S3_ANGLES:${next.s3Home},${next.s3Wet}`,
+    ];
+
+    if (connectionState === 'connected' || demoMode) {
+      for (const cmd of commands) {
+        await handleSendSerialCommand(cmd);
+      }
+    } else {
+      appendSerialLog('sys', `Saved servo & distance settings locally (${summary}). Will auto-sync on Arduino connect.`);
+    }
+  };
+
   const handleRequestSensorRead = () => {
     if (connectionState === 'connected' || demoMode) {
       void handleSendSerialCommand('READ_SENSORS');
@@ -680,12 +931,18 @@ export default function App() {
   };
 
   const handleResetCounters = () => {
+    const cfg = configRef.current;
     setCounts(INITIAL_COUNTS);
     setEvents([]);
     setLatestAlertText(null);
     setErrorBanner(null);
     setSnapshot((prev) => ({
       ...INITIAL_SNAPSHOT,
+      minDistanceCm: cfg.minDistanceCm,
+      maxDistanceCm: cfg.maxDistanceCm,
+      servo1Angle: cfg.s1Home,
+      servo2Angle: cfg.s2Home,
+      servo3Angle: cfg.s3Home,
       metalThreshold: prev.metalThreshold,
     }));
     appendSerialLog('sys', 'Counters and activity log reset.');
@@ -963,6 +1220,7 @@ export default function App() {
             <ChamberCards
               counts={counts}
               snapshot={snapshot}
+              config={hardwareConfig}
               recentFlashCategory={recentFlashCategory}
               showSanitaryChamber={showSanitaryChamber}
               onSimulateCategory={runSimulatedCycle}
@@ -971,10 +1229,15 @@ export default function App() {
             {/* Servo Dial & Sensor Telemetry */}
             <HardwareVisualizer
               snapshot={snapshot}
+              config={hardwareConfig}
               showSanitaryChamber={showSanitaryChamber}
               connectionState={connectionState}
               demoMode={demoMode}
               onApplyMetalThreshold={handleApplyMetalThreshold}
+              onApplyHardwareConfig={(next) => void applyAndSyncHardwareConfig(next, false)}
+              onResetHardwareConfig={() =>
+                void applyAndSyncHardwareConfig(DEFAULT_HARDWARE_CONFIG, true)
+              }
               onRequestSensorRead={handleRequestSensorRead}
             />
 

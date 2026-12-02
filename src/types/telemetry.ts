@@ -49,8 +49,38 @@ export interface SerialLogEntry {
   category?: WasteCategory | 'ERROR';
 }
 
+export interface HardwareConfig {
+  minDistanceCm: number;
+  maxDistanceCm: number;
+  s1Wet: number;
+  s1Home: number;
+  s1DryPass: number;
+  s1Sanitary: number;
+  s2Dry: number;
+  s2Home: number;
+  s2Metal: number;
+  s3Home: number;
+  s3Wet: number;
+}
+
+export const DEFAULT_HARDWARE_CONFIG: HardwareConfig = {
+  minDistanceCm: 4,
+  maxDistanceCm: 12,
+  s1Wet: 20,
+  s1Home: 90,
+  s1DryPass: 160,
+  s1Sanitary: 55,
+  s2Dry: 30,
+  s2Home: 90,
+  s2Metal: 150,
+  s3Home: 90,
+  s3Wet: 150,
+};
+
 export interface HardwareSnapshot {
   distanceCm: number | null;
+  minDistanceCm: number;
+  maxDistanceCm: number;
   aiDryActive: boolean | null;
   aiWetActive: boolean | null;
   aiClassification: AiClassification;
