@@ -18,8 +18,8 @@
  *    - Default threshold: METAL_ADC_THRESHOLD = 60 (calibrated via dashboard or sketch).
  *    - Uses 5-sample median filtering + debounce + cycle latch (detect once -> METAL).
  * 4. Three-Servo Interlocked Sorting Mechanism:
- *    - Servo 1 (Pin D9, Main Wet/Dry):   20 deg = Wet | 90 deg = Home | 160 deg = Dry Pass
- *    - Servo 2 (Pin D10, Metal/Dry):     30 deg = Dry | 90 deg = Home | 150 deg = Metal
+ *    - Servo 1 (Pin D9, Main Wet/Dry):   30 deg = Wet | 90 deg = Home | 140 deg = Dry Pass
+ *    - Servo 2 (Pin D10, Metal/Dry):     40 deg = Dry | 90 deg = Home | 140 deg = Metal
  *    - Servo 3 (Pin D8, Wet Diverter):   90 deg = Home | 150 deg = Wet Side
  *    - Safety interlock: Servo 2 (D10) and Servo 3 (D8) ONLY move when Servo 1 (D9) is at Home (90 deg).
  *    - Sequential single-servo drive (DETACH_IDLE_SERVOS = true) prevents multi-servo 5V brownouts.
@@ -64,7 +64,7 @@ const int TARGET_DISTANCE_CM                     = 12;    // Detection range: 4.
 const int REQUIRED_CONFIRMATIONS                 = 3;     // Ultrasonic cycles in a row to start
 const int CLEAR_CONFIRMATIONS_REQUIRED           = 3;     // Cycles clear before re-arming
 
-const unsigned long AI_SETTLE_MS                 = 250;   // Stabilization wait before sampling AI
+const unsigned long ULTRASONIC_TRIGGER_DELAY_MS  = 6000;  // 6s delay after ultrasonic trigger before sampling AI
 const unsigned long AI_SAMPLE_INTERVAL_MS        = 35;    // Interval between AI pin samples
 const int AI_REQUIRED_STABLE_SAMPLES             = 4;     // Consecutive matching AI samples required
 const unsigned long AI_CLASSIFICATION_TIMEOUT_MS = 2500;  // Timeout -> UNKNOWN / CONFLICT
@@ -83,13 +83,13 @@ const unsigned long TELEMETRY_HEARTBEAT_MS       = 400;   // Live calibration/se
 // 4. SERVO CALIBRATION ANGLES
 // ============================================================================
 const int S1_HOME     = 90;
-const int S1_WET      = 20;   // Increased symmetric Wet throw (70 deg from Home)
+const int S1_WET      = 30;   // Wet chute throw
 const int S1_SANITARY = 55;   // Optional 4-way Sanitary throw
-const int S1_DRY_PASS = 160;  // Increased symmetric Dry Pass throw (70 deg from Home)
+const int S1_DRY_PASS = 140;  // Dry Pass throw
 
 const int S2_HOME     = 90;
-const int S2_DRY      = 30;   // Servo 2 (D10) Dry side (60 deg from Home)
-const int S2_METAL    = 150;  // Servo 2 (D10) Metal side (60 deg from Home)
+const int S2_DRY      = 40;   // Servo 2 (D10) Dry side
+const int S2_METAL    = 140;  // Servo 2 (D10) Metal side
 
 const int S3_HOME     = 90;
 const int S3_WET      = 150;  // Servo 3 (D8) Wet side throw (change to 30 if mirrored)
@@ -832,7 +832,11 @@ void loop() {
     }
 
     case STATE_SETTLE_AI: {
-      if (now - stateStartMs >= AI_SETTLE_MS) {
+      if (now - lastSampleMs >= TELEMETRY_HEARTBEAT_MS) {
+        lastSampleMs = now;
+        emitIdleCalibrationHeartbeat();
+      }
+      if (now - stateStartMs >= ULTRASONIC_TRIGGER_DELAY_MS) {
         enterState(STATE_CHECK_AI);
       }
       break;

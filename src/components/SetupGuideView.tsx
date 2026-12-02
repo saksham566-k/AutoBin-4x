@@ -39,7 +39,7 @@ export const SetupGuideView: React.FC = () => {
         { from: 'VCC (Red)', to: 'External 5V–6V (2A–3A) Supply', color: 'text-rose-400' },
         { from: 'GND (Brown/Black)', to: 'External Supply GND + Arduino GND', color: 'text-slate-400' },
       ],
-      note: '20° = Wet · 90° = Home · 160° = Dry Pass. Always returns to 90° Home before Servo 2 (D10) or Servo 3 (D8) moves.',
+      note: '30° = Wet · 90° = Home · 140° = Dry Pass. Always returns to 90° Home before Servo 2 (D10) or Servo 3 (D8) moves.',
     },
     {
       module: 'Servo 2 · Stage 2 Dry / Metal Diverter',
@@ -48,7 +48,7 @@ export const SetupGuideView: React.FC = () => {
         { from: 'VCC (Red)', to: 'External 5V–6V (2A–3A) Supply', color: 'text-rose-400' },
         { from: 'GND (Brown/Black)', to: 'External Supply GND + Arduino GND', color: 'text-slate-400' },
       ],
-      note: '30° = Dry Chamber · 90° = Home · 150° = Metal Chamber. Interlocked so D10 moves only when Servo 1 (D9) is at 90° Home.',
+      note: '40° = Dry Chamber · 90° = Home · 140° = Metal Chamber. Interlocked so D10 moves only when Servo 1 (D9) is at 90° Home.',
     },
     {
       module: 'Servo 3 · Wet-Side Diverter (Pin D8)',
@@ -57,7 +57,7 @@ export const SetupGuideView: React.FC = () => {
         { from: 'VCC (Red)', to: 'External 5V–6V (2A–3A) Supply', color: 'text-rose-400' },
         { from: 'GND (Brown/Black)', to: 'External Supply GND + Arduino GND', color: 'text-slate-400' },
       ],
-      note: '90° = Home · 150° = Wet Side. Actuates when WET is detected after Servo 1 (D9) drops to 20° and returns to 90° Home.',
+      note: '90° = Home · 150° = Wet Side. Actuates when WET is detected after Servo 1 (D9) drops to 30° and returns to 90° Home.',
     },
     {
       module: 'Optional 4-Way Sanitary Input',
@@ -327,10 +327,10 @@ export const SetupGuideView: React.FC = () => {
               GND → Ext GND + Uno GND
             </text>
             <text x="649" y="317" className="fill-slate-400 text-[9px] font-mono">
-              S1: 20° Wet · 160° Dry Pass
+              S1: 30° Wet · 140° Dry Pass
             </text>
             <text x="649" y="331" className="fill-slate-400 text-[9px] font-mono">
-              D10: 30°/150° · D8: 150° (S1=90°)
+              D10: 40°/140° · D8: 150° (S1=90°)
             </text>
             <path d="M 539 205 L 635 205" stroke="#38BDF8" strokeWidth="1.75" fill="none" />
             <path d="M 539 232 L 635 232" stroke="#FBBF24" strokeWidth="1.75" fill="none" />
@@ -393,22 +393,22 @@ export const SetupGuideView: React.FC = () => {
           </div>
           <ol className="list-decimal list-inside space-y-1.5 text-xs text-slate-300 leading-relaxed">
             <li>
-              <strong>Stage 1 — Ultrasonic Arrival (D6/D7):</strong> Confirms object within 4–12 cm
-              across 3 filtered cycles and resets the cycle metal latch.
+              <strong>Stage 1 — Ultrasonic Arrival & 6s Delay (D6/D7):</strong> Confirms object within 4–12 cm
+              across 3 filtered cycles, resets the cycle metal latch, and waits 6 seconds so WitBlox AI Vision can classify the item.
             </li>
             <li>
-              <strong>Stage 2 — WitBlox AI Vision (D4/D5):</strong> Waits 250 ms settle, requires 4
-              consistent AI samples within 2.5 s. If <strong>WET</strong>, Servo 1 (D9) moves to 20°
+              <strong>Stage 2 — WitBlox AI Vision (D4/D5):</strong> After the 6 s trigger delay, requires 4
+              consistent AI samples within 2.5 s. If <strong>WET</strong>, Servo 1 (D9) moves to 30°
               for 2 s and returns to 90° Home for 1 s (~3 s total wait), then Servo 3 (D8) moves to
               150° (Wet) and skips metal detection. If <strong>UNKNOWN</strong> or{' '}
               <strong>CONFLICT</strong>, all servos remain safe at 90° and log an AI Signal Error.
             </li>
             <li>
               <strong>Stage 3 — Pass, Re-Home & Two-Plate Metal Check (A1, only when DRY):</strong>{' '}
-              Servo 1 (D9) swings to 160° for 2 s to pass the item onto Stage 2 while D10 & D8 stay
+              Servo 1 (D9) swings to 140° for 2 s to pass the item onto Stage 2 while D10 & D8 stay
               Homed at 90°, then Servo 1 returns to 90° Home for 1 s (~3 s wait) before Servo 2
               (D10) moves. A1 is polled with 5-sample median filtering (threshold 60); bridging the
-              plates once latches METAL (D10 → 150°), otherwise it routes to DRY (D10 → 30°) before
+              plates once latches METAL (D10 → 140°), otherwise it routes to DRY (D10 → 40°) before
               homing to 90°.
             </li>
           </ol>

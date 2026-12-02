@@ -173,7 +173,22 @@ function runTests() {
   assert.ok(ssrHtml.includes('Two-Plate Metal Contact'));
   assert.ok(ssrHtml.includes('Servo Angles &amp; Ultrasonic Trigger Settings'));
 
-  console.log('All 12 Auto Bin 4x integration tests passed!');
+  // 13. Verify updated defaults and 6-second ultrasonic trigger delay in firmware
+  assert.ok(
+    inoContent.includes('const unsigned long ULTRASONIC_TRIGGER_DELAY_MS  = 6000;'),
+    'Firmware includes 6s delay after ultrasonic trigger'
+  );
+  assert.ok(
+    inoContent.includes('const int S1_WET      = 30;') &&
+      inoContent.includes('const int S1_DRY_PASS = 140;') &&
+      inoContent.includes('const int S2_DRY      = 40;') &&
+      inoContent.includes('const int S2_METAL    = 140;') &&
+      inoContent.includes('const int S3_WET      = 150;'),
+    'Firmware defaults match S1(30/90/140), S2(40/90/140), S3(90/150)'
+  );
+  assert.ok(ssrHtml.includes('value="30"') && ssrHtml.includes('value="140"') && ssrHtml.includes('value="40"'));
+
+  console.log('All 13 Auto Bin 4x integration tests passed!');
 }
 
 runTests();
