@@ -84,10 +84,26 @@ window.addEventListener('unhandledrejection', (event) => {
   renderFatalFallback(reason);
 });
 
+declare global {
+  interface Window {
+    __AUTO_BIN_MOUNTED__?: boolean;
+    __AUTO_BIN_WATCHDOG__?: number;
+  }
+}
+
+if (window.__AUTO_BIN_WATCHDOG__) {
+  window.clearTimeout(window.__AUTO_BIN_WATCHDOG__);
+}
+
 if (rootEl) {
-  createRoot(rootEl).render(
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  );
+  try {
+    createRoot(rootEl).render(
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    );
+    window.__AUTO_BIN_MOUNTED__ = true;
+  } catch (err) {
+    renderFatalFallback(err instanceof Error ? err.message : String(err));
+  }
 }

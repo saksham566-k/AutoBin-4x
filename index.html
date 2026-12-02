@@ -14,7 +14,15 @@
     <link
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
     <style>
       html, body {
         background-color: #060913;
@@ -26,16 +34,86 @@
       #root-boot-fallback {
         min-height: 100vh;
         display: flex;
+        flex-direction: column;
         align-items: center;
         justify-content: center;
+        gap: 10px;
         font-size: 14px;
         color: #94a3b8;
+        padding: 24px;
+        text-align: center;
       }
     </style>
+    <script>
+      (function () {
+        var bootErrors = [];
+        window.__AUTO_BIN_BOOT_ERRORS__ = bootErrors;
+        function showBootError(titleText, detailText) {
+          var root = document.getElementById('root');
+          if (!root) return;
+          var fallback = document.getElementById('root-boot-fallback');
+          if (!fallback && root.childElementCount > 0) return;
+          root.innerHTML = '';
+          var wrap = document.createElement('div');
+          wrap.style.cssText = 'min-height:100vh;background:#060913;color:#f1f5f9;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,sans-serif;';
+          var card = document.createElement('div');
+          card.style.cssText = 'max-width:560px;width:100%;background:#0B1120;border:1px solid rgba(244,63,94,0.45);border-radius:8px;padding:24px;';
+          var h1 = document.createElement('h1');
+          h1.style.cssText = 'margin:0 0 8px 0;font-size:18px;color:#fb7185;';
+          h1.textContent = titleText;
+          var p = document.createElement('p');
+          p.style.cssText = 'margin:0 0 16px 0;font-size:13px;line-height:1.5;color:#cbd5e1;word-break:break-word;white-space:pre-wrap;';
+          p.textContent = detailText;
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = 'Reload Dashboard';
+          btn.style.cssText = 'padding:8px 16px;font-size:12px;font-weight:600;background:#38bdf8;color:#020617;border:none;border-radius:6px;cursor:pointer;';
+          btn.onclick = function () { window.location.reload(); };
+          card.appendChild(h1);
+          card.appendChild(p);
+          card.appendChild(btn);
+          wrap.appendChild(card);
+          root.appendChild(wrap);
+        }
+        window.__SHOW_BOOT_ERROR__ = showBootError;
+        window.addEventListener('error', function (ev) {
+          var msg = (ev && ev.error && ev.error.message) || (ev && ev.message) || '';
+          if (!msg && ev && ev.target && ev.target.tagName === 'SCRIPT') {
+            msg = 'Failed to load script: ' + (ev.target.src || 'unknown');
+          }
+          if (msg) {
+            bootErrors.push(msg);
+            showBootError('Dashboard Boot Error', msg);
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function (ev) {
+          var reason = ev && ev.reason;
+          var msg = reason instanceof Error ? reason.message : String(reason || 'Unhandled promise rejection');
+          bootErrors.push(msg);
+          showBootError('Dashboard Startup Error', msg);
+        });
+        window.__AUTO_BIN_WATCHDOG__ = window.setTimeout(function () {
+          var fallback = document.getElementById('root-boot-fallback');
+          if (!fallback || window.__AUTO_BIN_MOUNTED__) return;
+          if (bootErrors.length > 0) {
+            showBootError('Dashboard Boot Error', bootErrors.join('\n'));
+            return;
+          }
+          showBootError(
+            'Dashboard Taking Too Long to Load',
+            'The dashboard script did not finish initializing. Try reloading the page (Ctrl+Shift+R / Cmd+Shift+R) or opening the app in a standalone Chrome/Edge tab.'
+          );
+        }, 8000);
+      })();
+    </script>
   </head>
   <body class="bg-[#060913] text-slate-100 antialiased selection:bg-sky-500/30 selection:text-sky-200">
     <div id="root"><div id="root-boot-fallback">Loading Auto Bin 4x Dashboard...</div></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script
+      type="module"
+      src="/src/main.tsx"
+      onerror="window.__SHOW_BOOT_ERROR__ && window.__SHOW_BOOT_ERROR__('Failed to Load App Module', 'Could not load /src/main.tsx from the server. Please reload the page.')"
+    ></script>
   </body>
 </html>
 

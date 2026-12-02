@@ -7,7 +7,7 @@ import {defineConfig} from 'vite';
 export default defineConfig(({command}) => {
   const rootDir = import.meta.dirname;
   return {
-    base: command === 'serve' ? '/' : process.env.VITE_BASE_PATH || './',
+    base: command === 'serve' ? '/' : process.env.VITE_BASE_PATH || '/',
     plugins: [
       react(),
       tailwindcss(),
@@ -36,6 +36,7 @@ export default defineConfig(({command}) => {
       },
     },
     server: {
+      allowedHosts: true,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
