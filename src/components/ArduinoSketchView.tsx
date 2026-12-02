@@ -90,12 +90,12 @@ export const ArduinoSketchView: React.FC = () => {
     },
     {
       component: 'Servo 3: Wet-Side Diverter',
-      pin: 'D8',
-      notes: '90° Home · 150° Wet Side (moves on WET after D9 returns to Home)',
+      pin: 'D11',
+      notes: '90° Home · 150° Wet Side (PWM D11 · moves on WET after D9 returns to Home)',
     },
     {
       component: 'Optional 4-Way Sanitary Input',
-      pin: 'D11',
+      pin: 'D12',
       notes: 'Disabled by default (ENABLE_4WAY_SANITARY = false)',
     },
   ];

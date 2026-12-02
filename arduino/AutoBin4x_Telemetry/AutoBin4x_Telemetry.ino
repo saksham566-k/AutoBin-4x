@@ -20,8 +20,8 @@
  * 4. Three-Servo Interlocked Sorting Mechanism:
  *    - Servo 1 (Pin D9, Main Wet/Dry):   30 deg = Wet | 90 deg = Home | 140 deg = Dry Pass
  *    - Servo 2 (Pin D10, Metal/Dry):     40 deg = Dry | 90 deg = Home | 140 deg = Metal
- *    - Servo 3 (Pin D8, Wet Diverter):   90 deg = Home | 150 deg = Wet Side
- *    - Safety interlock: Servo 2 (D10) and Servo 3 (D8) ONLY move when Servo 1 (D9) is at Home (90 deg).
+ *    - Servo 3 (Pin D11, Wet Diverter):  90 deg = Home | 150 deg = Wet Side
+ *    - Safety interlock: Servo 2 (D10) and Servo 3 (D11) ONLY move when Servo 1 (D9) is at Home (90 deg).
  *    - Sequential single-servo drive (DETACH_IDLE_SERVOS = true) prevents multi-servo 5V brownouts.
  *    - Power all servos from an external 5V-6V (2A-3A) supply with common GND.
  */
@@ -35,10 +35,10 @@ const int AI_DRY_PIN        = 4;   // WitBlox AI Vision Output 1 (DRY) — verif
 const int AI_WET_PIN        = 5;   // WitBlox AI Vision Output 2 (WET) — verify electrical compatibility
 const int TRIG_PIN          = 6;   // HC-SR04 Trig
 const int ECHO_PIN          = 7;   // HC-SR04 Echo
-const int SERVO_WET_AUX_PIN = 8;   // Servo 3: Wet-side diverter (moves on WET detection)
-const int SERVO_WET_DRY_PIN = 9;   // Servo 1: Main Wet / Dry Pass diverter (connected to D9)
-const int SERVO_METAL_PIN   = 10;  // Servo 2: Stage 2 Dry / Metal diverter (connected to D10)
-const int SANITARY_PIN      = 11;  // Optional 4th chamber input (disabled by default)
+const int SERVO_WET_DRY_PIN = 9;   // Servo 1: Main Wet / Dry Pass diverter (PWM D9)
+const int SERVO_METAL_PIN   = 10;  // Servo 2: Stage 2 Dry / Metal diverter (PWM D10)
+const int SERVO_WET_AUX_PIN = 11;  // Servo 3: Wet-side diverter (moved to PWM D11 for reliable drive)
+const int SANITARY_PIN      = 12;  // Optional 4th chamber input (disabled by default)
 const int METAL_ANALOG_PIN  = A1;  // Two-plate metal contact sensing input
 
 // Optional 4th chamber switch (kept off by default so it never interferes with 3-way flow)
@@ -76,7 +76,7 @@ const unsigned long METAL_WAIT_MS                = 1200;  // Extra window to mon
 const unsigned long METAL_DEBOUNCE_MS            = 15;    // Debounce hold to confirm real bridge
 const unsigned long METAL_POST_LATCH_HOLD_MS     = 250;   // Brief settle after metal latch
 const unsigned long MOVE_HOLD_MS                 = 1500;  // Hold active servo in target chute position
-const unsigned long COOLDOWN_MS                  = 1000;  // Post-home cooldown
+const unsigned long COOLDOWN_MS                  = 1100;  // Post-home cooldown
 const unsigned long TELEMETRY_HEARTBEAT_MS       = 400;   // Live calibration/sensor stream interval
 
 // ============================================================================
@@ -92,7 +92,7 @@ const int S2_DRY      = 40;   // Servo 2 (D10) Dry side
 const int S2_METAL    = 140;  // Servo 2 (D10) Metal side
 
 const int S3_HOME     = 90;
-const int S3_WET      = 150;  // Servo 3 (D8) Wet side throw (change to 30 if mirrored)
+const int S3_WET      = 150;  // Servo 3 (D11) Wet side throw (change to 30 if mirrored)
 
 // ============================================================================
 // 5. STATE MACHINE & RUNTIME VARIABLES
@@ -279,10 +279,10 @@ const char* aiClassValidity(AiClass cls) {
 // 7. SERVO INTERLOCK & TELEMETRY HELPERS
 // ============================================================================
 void driveServo(Servo &srv, int pin, int angle) {
-  srv.write(angle);
   if (!srv.attached()) {
     srv.attach(pin);
   }
+  srv.write(angle);
 }
 
 void detachIdleServos() {
@@ -299,7 +299,7 @@ void detachIdleServos() {
 }
 
 void writeServosSafe(int s1Target, int s2Target, int s3Target) {
-  // Interlock: Servo 2 (D10) and Servo 3 (D8) can only move away from Home when Servo 1 (D9) is Homed
+  // Interlock: Servo 2 (D10) and Servo 3 (D11) can only move away from Home when Servo 1 (D9) is Homed
   int safeS2 = (s1Target == activeS1Home) ? s2Target : activeS2Home;
   int safeS3 = (s1Target == activeS1Home) ? s3Target : activeS3Home;
 
@@ -311,16 +311,23 @@ void writeServosSafe(int s1Target, int s2Target, int s3Target) {
   currentS2Angle = safeS2;
   currentS3Angle = safeS3;
 
+  bool detachedAny = false;
   if (DETACH_IDLE_SERVOS) {
     if (currentS1Angle == activeS1Home && prevS1 == activeS1Home && wetDryServo.attached()) {
       wetDryServo.detach();
+      detachedAny = true;
     }
     if (currentS2Angle == activeS2Home && prevS2 == activeS2Home && metalServo.attached()) {
       metalServo.detach();
+      detachedAny = true;
     }
     if (currentS3Angle == activeS3Home && prevS3 == activeS3Home && wetAuxServo.attached()) {
       wetAuxServo.detach();
+      detachedAny = true;
     }
+  }
+  if (detachedAny) {
+    delay(25);
   }
 
   if (currentS1Angle != activeS1Home || prevS1 != activeS1Home || !DETACH_IDLE_SERVOS) {
@@ -691,11 +698,13 @@ void checkSerialCommands() {
       writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
       delay(S1_HOME_SETTLE_MS);
     }
+    detachIdleServos();
+    delay(25);
     writeServosSafe(activeS1Home, activeS2Home, activeS3Wet);
     emitServoPositions();
-    delay(900);
+    delay(1100);
     returnServosHome();
-    delay(500);
+    delay(750);
     detachIdleServos();
   } else if (upper == "TEST_WET") {
     writeServosSafe(activeS1Wet, activeS2Home, activeS3Home);
@@ -704,6 +713,8 @@ void checkSerialCommands() {
     writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
     emitServoPositions();
     delay(S1_HOME_SETTLE_MS);
+    detachIdleServos();
+    delay(25);
     actuateAndHold("WET", activeS1Home, activeS2Home, activeS3Wet, 6, "WET", "VALID", readFilteredMetalAdc(), false, true);
   } else if (upper == "TEST_DRY") {
     writeServosSafe(activeS1DryPass, activeS2Home, activeS3Home);
@@ -869,7 +880,7 @@ void loop() {
           emitAiTelemetry(dryActive, wetActive, candidate);
 
           if (candidate == AI_CLASS_WET) {
-            // WET path: move Servo 1 (D9) to activeS1Wet while D10 & D8 stay Homed, then home D9 before moving D8
+            // WET path: move Servo 1 (D9) to activeS1Wet while D10 & D11 stay Homed, then home D9 before moving D11
             writeServosSafe(activeS1Wet, activeS2Home, activeS3Home);
             emitServoPositions();
             enterState(STATE_PASS_WET);
@@ -877,7 +888,7 @@ void loop() {
           }
 
           if (candidate == AI_CLASS_DRY) {
-            // DRY path: move Servo 1 (D9) to activeS1DryPass while D10 & D8 stay at Home
+            // DRY path: move Servo 1 (D9) to activeS1DryPass while D10 & D11 stay at Home
             writeServosSafe(activeS1DryPass, activeS2Home, activeS3Home);
             emitServoPositions();
             enterState(STATE_PASS_TO_STAGE2);
@@ -917,7 +928,7 @@ void loop() {
 
     case STATE_PASS_WET: {
       if (now - stateStartMs >= S1_PASS_HOLD_MS) {
-        // Return main Servo 1 (D9) to Home BEFORE moving Wet Servo 3 (D8)
+        // Return main Servo 1 (D9) to Home BEFORE moving Wet Servo 3 (D11)
         writeServosSafe(activeS1Home, activeS2Home, activeS3Home);
         emitServoPositions();
         enterState(STATE_HOME_MAIN_BEFORE_WET);
@@ -926,15 +937,20 @@ void loop() {
     }
 
     case STATE_HOME_MAIN_BEFORE_WET: {
+      if (!cooldownServosDetached && (now - stateStartMs >= 650)) {
+        detachIdleServos();
+        cooldownServosDetached = true;
+      }
       if (now - stateStartMs >= S1_HOME_SETTLE_MS) {
-        // Main Servo 1 (D9) is verified Homed; now move Servo 3 (D8) to Wet side
+        // Main Servo 1 (D9) is verified Homed & detached; now move Servo 3 (D11) to Wet side
+        detachIdleServos();
         actuateAndHold("WET", activeS1Home, activeS2Home, activeS3Wet, activeDistanceCm, "WET", "VALID", readFilteredMetalAdc(), false, false);
       }
       break;
     }
 
     case STATE_PASS_TO_STAGE2: {
-      // Keep polling metal plates during drop, while D10 & D8 stay strictly at Home
+      // Keep polling metal plates during drop, while D10 & D11 stay strictly at Home
       sampleAndLatchMetal(now, false);
       if (now - stateStartMs >= S1_PASS_HOLD_MS) {
         // Return main Servo 1 (D9) to Home BEFORE allowing Servo 2 (D10) to move
@@ -982,7 +998,7 @@ void loop() {
     }
 
     case STATE_COOLDOWN: {
-      if (!cooldownServosDetached && (now - stateStartMs >= 500)) {
+      if (!cooldownServosDetached && (now - stateStartMs >= 800)) {
         detachIdleServos();
         cooldownServosDetached = true;
       }

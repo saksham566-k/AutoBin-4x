@@ -410,8 +410,8 @@ export default function App() {
         setEvents((prev) => [newEvent, ...prev.slice(0, 199)]);
         setLatestAlertText(
           isTest
-            ? `Hardware Test (${meta.label}) actuated -> S1 ${s1Angle}° · D10 ${s2Angle}° · D8 ${s3Angle}° at ${nowStr}`
-            : `1 ${meta.label} item segregated -> ${meta.chamberName} (S1 ${s1Angle}° · D10 ${s2Angle}° · D8 ${s3Angle}°) at ${nowStr}`
+            ? `Hardware Test (${meta.label}) actuated -> S1 ${s1Angle}° · D10 ${s2Angle}° · D11 ${s3Angle}° at ${nowStr}`
+            : `1 ${meta.label} item segregated -> ${meta.chamberName} (S1 ${s1Angle}° · D10 ${s2Angle}° · D11 ${s3Angle}°) at ${nowStr}`
         );
         triggerFlash(cat);
       }

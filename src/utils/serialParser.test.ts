@@ -20,7 +20,7 @@ function runTests() {
     'ARDUINO_SKETCH_CODE must match AutoBin4x_Telemetry.ino identically'
   );
 
-  // 2. Verify WET event parsing (Servo 1 Homed to 90° before Servo 3 on D8 moves to 150°)
+  // 2. Verify WET event parsing (Servo 1 Homed to 90° before Servo 3 on D11 moves to 150°)
   const wetEv = parseSerialLine(
     'EVENT:WET|DIST:6|AI:WET|VALID:VALID|METAL_ADC:18|METAL:0|S1:90|S2:90|S3:150'
   );
@@ -179,12 +179,13 @@ function runTests() {
     'Firmware includes 6s delay after ultrasonic trigger'
   );
   assert.ok(
-    inoContent.includes('const int S1_WET      = 30;') &&
+    inoContent.includes('const int SERVO_WET_AUX_PIN = 11;') &&
+      inoContent.includes('const int S1_WET      = 30;') &&
       inoContent.includes('const int S1_DRY_PASS = 140;') &&
       inoContent.includes('const int S2_DRY      = 40;') &&
       inoContent.includes('const int S2_METAL    = 140;') &&
       inoContent.includes('const int S3_WET      = 150;'),
-    'Firmware defaults match S1(30/90/140), S2(40/90/140), S3(90/150)'
+    'Firmware defaults match S1(30/90/140), S2(40/90/140), S3(90/150 on D11)'
   );
   assert.ok(ssrHtml.includes('value="30"') && ssrHtml.includes('value="140"') && ssrHtml.includes('value="40"'));
 

@@ -91,7 +91,7 @@ export interface HardwareSnapshot {
   metalLatched: boolean;
   servo1Angle: number; // Pin D9: Main Wet / Dry Pass
   servo2Angle: number; // Pin D10: Stage 2 Dry / Metal
-  servo3Angle: number; // Pin D8: Wet-Side Diverter
+  servo3Angle: number; // Pin D11: Wet-Side Diverter
   stage: SortStage;
   lastCategory: WasteCategory | null;
   lastEventTimestamp: string | null;
@@ -156,8 +156,8 @@ export const CATEGORY_META: Record<WasteCategory, CategoryMeta> = {
     servo1Target: 90,
     servo2Target: 90,
     servo3Target: 150,
-    routeLabel: 'S1 30°→90° · D8 150°',
-    description: 'WitBlox AI WET -> D9 30°→90° -> D8 Wet divert',
+    routeLabel: 'S1 30°→90° · D11 150°',
+    description: 'WitBlox AI WET -> D9 30°→90° -> D11 Wet divert',
     accentText: 'text-sky-400',
     accentBg: 'bg-sky-500/10',
     accentBorder: 'border-sky-400/50',
@@ -172,7 +172,7 @@ export const CATEGORY_META: Record<WasteCategory, CategoryMeta> = {
     servo1Target: 55,
     servo2Target: 90,
     servo3Target: 90,
-    routeLabel: 'S1 55° · D10/D8 90°',
+    routeLabel: 'S1 55° · D10/D11 90°',
     description: 'Optional 4-way sanitary chute on Servo 1 (D9)',
     accentText: 'text-violet-400',
     accentBg: 'bg-violet-500/10',

@@ -376,7 +376,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
             Tri-Servo & Sensor Telemetry
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            HC-SR04 (D6/D7) · WitBlox AI Vision Inputs (D4 DRY / D5 WET) · Two-Plate Metal (A1) · Servos (D9 Main / D10 Dry-Metal / D8 Wet)
+            HC-SR04 (D6/D7) · WitBlox AI Vision Inputs (D4 DRY / D5 WET) · Two-Plate Metal (A1) · Servos (D9 Main / D10 Dry-Metal / D11 Wet)
           </p>
         </div>
         <div className="flex items-center gap-5 shrink-0 font-mono tabular-nums">
@@ -393,7 +393,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
             </div>
           </div>
           <div className="text-right">
-            <div className="text-[11px] text-slate-400">Servo 3 (D8)</div>
+            <div className="text-[11px] text-slate-400">Servo 3 (D11)</div>
             <div className="text-base font-bold" style={{ color: servo3Color }}>
               {snapshot.servo3Angle}°
             </div>
@@ -424,7 +424,7 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
         />
         <SingleServoDial
           title="Servo 3 · Wet Side"
-          subtitle="WET CHUTE · PIN D8"
+          subtitle="WET CHUTE · PIN D11"
           angle={snapshot.servo3Angle}
           targets={servo3Targets}
           activeColor={servo3Color}
@@ -889,11 +889,11 @@ export const HardwareVisualizer: React.FC<HardwareVisualizerProps> = ({
             </div>
           </div>
 
-          {/* Servo 3 Angles (Pin D8) */}
+          {/* Servo 3 Angles (Pin D11) */}
           <div className="bg-[#060913] border border-slate-800 rounded-lg p-3 space-y-2.5">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-sky-300">Servo 3 · Wet Side</span>
-              <span className="font-mono text-[11px] text-slate-400">Pin D8</span>
+              <span className="font-mono text-[11px] text-slate-400">Pin D11</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <label className="text-[11px] text-slate-400 space-y-1">
